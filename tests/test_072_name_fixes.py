@@ -321,6 +321,8 @@ def test_star_beside_initials_is_still_dropped(predictor: Predictor, source: tup
         (("Jong", "Ho", "KIM", None), ("Jong-Ho", "", "Kim", None)),
         (("SEUNG", "JUN", "LEE", None), ("Seung-Jun", "", "Lee", None)),
         (("Jong", "Ho", "Kim", None), ("Jong-Ho", "", "Kim", None)),
+        (("ROREM", None, "DA", None), ("DA", "", "Rorem", None)),
+        (("NK", None, "CHAN", None), ("NK", "", "Chan", None)),
     ],
 )
 def test_reviewed_exact_tuple_in_capitals_is_recased(predictor: Predictor, source: tuple, expected: tuple) -> None:

@@ -2215,12 +2215,14 @@ class _Resolver:
         """``selected`` with its all-caps words in the normalizer's casing (``Jong Ho`` / ``KIM`` -> ``Kim``).
 
         A reviewed exact tuple matches its source case-insensitively and copies the source fields, so an all-caps
-        source would otherwise be written in capitals.
+        source would otherwise be written in capitals. A word takes the casing the normalizer gave it in the same
+        role (given or surname), so a surname ``DO`` is ``Do`` and initials ``DA`` stay as written.
         """
         if selected is None:
             return None
-        words = f"{selected.given_name} {selected.middle_name} {selected.surname}".split()
-        if not any(word.isupper() and len(word) > 1 for word in words):
+        given_words = f"{selected.given_name} {selected.middle_name}".split()
+        surname_words = selected.surname.split()
+        if not any(word.isupper() and len(word) > 1 for word in (*given_words, *surname_words)):
             return selected
         normalized = self._source_normalizer.normalize_components(
             first_name=selected.given_name,
@@ -2230,11 +2232,30 @@ class _Resolver:
         )
         if normalized.outcome is not PersonNameOutcome.PERSON or normalized.canonical_name is None:
             return selected
-        recased = _recase_upper_words(selected, normalized.canonical_name.normalized)
+        parse = normalized.canonical_name.normalized
+
+        def casing(text: str) -> dict[str, str]:
+            return {_fold_name_word(word): word for word in reversed(text.split())}
+
+        given_casing, surname_casing = casing(f"{parse.given_name} {parse.middle_name}"), casing(parse.surname)
+
+        def recase(text: str, own: dict[str, str], other: dict[str, str], *, particles: bool) -> str:
+            words = text.split()
+            recased = []
+            for word in words:
+                folded = _fold_name_word(word)
+                new = (own.get(folded) or other.get(folded, word)) if word.isupper() and len(word) > 1 else word
+                # the normalizer read the word in another role: a lower-case particle form is not a given name or a
+                # whole surname
+                if new.islower() and not word.islower() and not (particles and len(words) > 1):
+                    new = new.capitalize() if folded not in own else new
+                recased.append(new)
+            return " ".join(recased)
+
         return NameComponents(
-            given_name=recased.given_name,
-            middle_name=recased.middle_name,
-            surname=recased.surname,
+            given_name=recase(selected.given_name, given_casing, surname_casing, particles=False),
+            middle_name=recase(selected.middle_name, given_casing, surname_casing, particles=False),
+            surname=recase(selected.surname, surname_casing, given_casing, particles=True),
             suffix=selected.suffix,
         )
 
