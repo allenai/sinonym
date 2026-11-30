@@ -108,13 +108,13 @@ def reviewed_non_person_text_pattern(raw_name: str) -> str | None:
     if not is_ascii and _is_reviewed_hangul_organization_surface(surface):
         return "hangul_organization_marker"
     folded = surface.lower() if is_ascii else surface.casefold()
-    if ("kabupaten" in folded or "libraries" in folded) and (
+    if any(token in folded for token in REVIEWED_ORGANIZATION_TOKENS) and (
         set(ASCII_ALNUM_WORD_RE.findall(folded)) & REVIEWED_ORGANIZATION_TOKENS
     ):
         return "organization_token"
     if (
         "-" in surface
-        and "services" in folded
+        and (not is_ascii or "services" in folded)
         and REVIEWED_HYPHENATED_SERVICES_RE.search(surface)
         and not REVIEWED_SERVICES_PERSON_TAIL_RE.search(surface)
     ):

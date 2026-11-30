@@ -3,6 +3,8 @@
 import pytest
 
 from sinonym.services.east_asian_name_order import _normalized_surface
+from sinonym.services.non_person import REVIEWED_ORGANIZATION_TOKENS, reviewed_non_person_text_pattern
+from sinonym.services.source_repairs import swap_initials_surname
 from sinonym.timo._resolution import _source_component_key
 from sinonym.timo.interface import Instance, Predictor, SourceAuthorFields
 
@@ -56,3 +58,22 @@ def test_ascii_whitespace_is_collapsed_in_source_keys_and_surfaces(space: str) -
 )
 def test_leading_array_artifact_is_dropped_from_the_given_field(predictor: Predictor, first: str, expected: tuple) -> None:
     assert _resolve(predictor, (first, None, "Smith"))[:3] == (*expected, "Smith")
+
+
+@pytest.mark.parametrize("space", [" ", "\t", " "])  # noqa: RUF001
+def test_initials_in_the_surname_field_separated_by_any_whitespace(space: str) -> None:
+    initials = space.join("ABC")
+    assert swap_initials_surname("Kumar", None, initials) == (initials, None, "Kumar")
+
+
+@pytest.mark.parametrize(
+    "surface",
+    ["Health-services Unit", "Health-SERVICES Unit", "Health-servıces Unit", "Health-SERVİCES Unit"],  # noqa: RUF001
+)
+def test_hyphenated_services_is_matched_as_the_regex_reads_it(surface: str) -> None:
+    assert reviewed_non_person_text_pattern(surface) == "hyphenated_services"
+
+
+@pytest.mark.parametrize("token", sorted(REVIEWED_ORGANIZATION_TOKENS))
+def test_every_reviewed_organization_token_is_matched(token: str) -> None:
+    assert reviewed_non_person_text_pattern(f"{token.title()} Sleman") == "organization_token"

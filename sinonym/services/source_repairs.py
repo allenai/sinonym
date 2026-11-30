@@ -907,7 +907,7 @@ def swap_initials_surname(first: str | None, middle: str | None, last: str | Non
         not initials
         or len(initials) > 9  # noqa: PLR2004
         or not initials[0].isupper()
-        or (len(initials) > 3 and "." not in initials and " " not in initials)  # noqa: PLR2004
+        or (len(initials) > 3 and "." not in initials and not any(ch.isspace() for ch in initials))  # noqa: PLR2004
     ):
         return None
     if " " in word or not _INITIALS_SURNAME_RE.fullmatch(initials):
