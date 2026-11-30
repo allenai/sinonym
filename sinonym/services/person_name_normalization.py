@@ -721,7 +721,7 @@ def reviewed_source_cleanup_pattern(  # noqa: PLR0911 - one return per closed re
 
 
 _SIMPLE_ASCII_EXCLUDED_KEYS = frozenset(
-    _SIMPLE_TWO_TOKEN_POLICY_KEYS | _FAMILY_PARTICLES | _ORG_PREPOSITION_WORDS | _HYPHEN_ORG_WORDS,
+    _SIMPLE_TWO_TOKEN_POLICY_KEYS | _FAMILY_PARTICLES | _ORG_PREPOSITION_WORDS | _HYPHEN_ORG_WORDS | {"array"},
 )
 
 
