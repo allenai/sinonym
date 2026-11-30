@@ -2211,6 +2211,33 @@ class _Resolver:
             return None
         return normalized.canonical_name.normalized
 
+    def _recased_assignment(self, selected: NameComponents | None) -> NameComponents | None:
+        """``selected`` with its all-caps words in the normalizer's casing (``Jong Ho`` / ``KIM`` -> ``Kim``).
+
+        A reviewed exact tuple matches its source case-insensitively and copies the source fields, so an all-caps
+        source would otherwise be written in capitals.
+        """
+        if selected is None:
+            return None
+        words = f"{selected.given_name} {selected.middle_name} {selected.surname}".split()
+        if not any(word.isupper() and len(word) > 1 for word in words):
+            return selected
+        normalized = self._source_normalizer.normalize_components(
+            first_name=selected.given_name,
+            middle_name=selected.middle_name,
+            last_name=selected.surname,
+            suffix=selected.suffix,
+        )
+        if normalized.outcome is not PersonNameOutcome.PERSON or normalized.canonical_name is None:
+            return selected
+        recased = _recase_upper_words(selected, normalized.canonical_name.normalized)
+        return NameComponents(
+            given_name=recased.given_name,
+            middle_name=recased.middle_name,
+            surname=recased.surname,
+            suffix=selected.suffix,
+        )
+
     def _source_assignment_resolution(
         self,
         *,
@@ -2506,7 +2533,10 @@ class _Resolver:
         ):
             return self._source_resolution(source, ResolutionReason.REVIEWED_NON_PERSON_PATTERN)
         assignment_rules: tuple[tuple[Callable[[], NameComponents | None], ResolutionReason], ...] = (
-            (lambda: reviewed_exact_source_assignment(source), ResolutionReason.REVIEWED_EXACT_SOURCE_ASSIGNMENT),
+            (
+                lambda: self._recased_assignment(reviewed_exact_source_assignment(source)),
+                ResolutionReason.REVIEWED_EXACT_SOURCE_ASSIGNMENT,
+            ),
             (
                 lambda: _structured_initials_surname_assignment(source),
                 ResolutionReason.STRUCTURED_INITIALS_SURNAME_ASSIGNMENT,

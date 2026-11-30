@@ -312,3 +312,16 @@ def test_star_in_running_text_is_left_alone(predictor: Predictor, source: tuple)
 )
 def test_star_beside_initials_is_still_dropped(predictor: Predictor, source: tuple, expected: tuple) -> None:
     assert _resolve(predictor, source) == expected
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (("JONG", "HO", "KIM", None), ("Jong-Ho", "", "Kim", None)),
+        (("Jong", "Ho", "KIM", None), ("Jong-Ho", "", "Kim", None)),
+        (("SEUNG", "JUN", "LEE", None), ("Seung-Jun", "", "Lee", None)),
+        (("Jong", "Ho", "Kim", None), ("Jong-Ho", "", "Kim", None)),
+    ],
+)
+def test_reviewed_exact_tuple_in_capitals_is_recased(predictor: Predictor, source: tuple, expected: tuple) -> None:
+    assert _resolve(predictor, source) == expected
