@@ -2086,7 +2086,12 @@ class ResolvedAuthorFields(_Model):
     this aligned diagnostic slot. ``SOURCE`` plus either action preserves source
     boundary text, mapping absent name components to required empty strings;
     ``SOURCE`` plus ``ASSIGN`` applies roles supported by reviewed source
-    structure or one exact reviewed source tuple.
+    structure or one exact reviewed source tuple. Only a ``SOURCE`` result
+    whose action is not ``ASSIGN`` (a passthrough) is written exactly as the
+    source had it: once roles are assigned, the TIMO boundary formats the
+    fields as it does for every other author (a listed Korean given name is
+    hyphenated, ``Kim`` / ``Yujin`` -> ``Yu-Jin`` / ``Kim``; a generational
+    suffix is moved), and the letters of the name do not change.
     PP/VYS materialization may also assign source tokens to output fields. The
     suffix is already final, so an application must not merge it again.
     ``chinese_detected`` is the per-name Chinese recognition (batch parse

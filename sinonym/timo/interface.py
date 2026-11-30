@@ -60,7 +60,9 @@ def _korean_given(author: ResolvedAuthorFields) -> ResolvedAuthorFields:
     """An author with a listed two-syllable Korean given name, written ``Jin-Ho`` (utils/korean_given_names.py).
 
     Applied to every written author, Chinese-detected or not: Korean names often parse as Chinese (``Young Hee``), and
-    the word table keeps Chinese given names out.
+    the word table keeps Chinese given names out. That includes source results with assigned roles, so a surname-first
+    source (``Kim`` / ``Yujin``) is written like a given-first one (``Yujin`` / ``Kim``); a source passthrough is not
+    parsed and stays as written.
     """
     if author.resolution_action is _ResolutionAction.SUPPRESS or _is_source_passthrough(author):
         return author
