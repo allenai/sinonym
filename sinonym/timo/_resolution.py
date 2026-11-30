@@ -823,9 +823,8 @@ def _structural_roman_hyphen_key(value: str | None) -> str:
 def _norm_source_field_key(value: str | None) -> str:
     if not value:
         return ""
-    if value.isascii() and " " not in value and "\t" not in value and "\n" not in value and "\r" not in value:
-        return value.lower()
-    return " ".join(value.split()).casefold()
+    collapsed = " ".join(value.split())
+    return collapsed.lower() if collapsed.isascii() else collapsed.casefold()
 
 
 def _source_component_key(source: SourceAuthorFields) -> tuple[str, str, str]:
@@ -2658,7 +2657,7 @@ class _Resolver:
                 return res
             if (
                 has_first_dot
-                and " " in last
+                and len(last.split()) > 1
                 and (res := _accept(_structured_leading_initials_assignment(source), pattern_reason)) is not None
             ):
                 return res
@@ -2676,7 +2675,7 @@ class _Resolver:
                 return res
             if (
                 has_middle
-                and " " in last
+                and len(last.split()) > 1
                 and (res := _accept(_reviewed_repeated_full_name_assignment(source, paper_authors), pattern_reason))
                 is not None
             ):

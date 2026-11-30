@@ -214,15 +214,6 @@ WHITESPACE_RE = re.compile(r"\s+")
 def _normalized_surface(value: str) -> str:
     """Collapse whitespace and apply NFKC for exact-surface comparison."""
     if value.isascii():
-        if (
-            value
-            and value == value.strip()
-            and "  " not in value
-            and "\t" not in value
-            and "\n" not in value
-            and "\r" not in value
-        ):
-            return value
         return " ".join(value.split())
     return WHITESPACE_RE.sub(" ", unicodedata.normalize("NFKC", value)).strip()
 
