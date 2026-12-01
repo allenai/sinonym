@@ -1,7 +1,10 @@
 """Inputs where a cheap pre-check must agree with the rule it guards."""
 
+import re
+
 import pytest
 
+from sinonym.services import source_repairs
 from sinonym.services.east_asian_name_order import _normalized_surface
 from sinonym.services.non_person import REVIEWED_ORGANIZATION_TOKENS, reviewed_non_person_text_pattern
 from sinonym.services.source_repairs import swap_initials_surname
@@ -77,3 +80,19 @@ def test_hyphenated_services_is_matched_as_the_regex_reads_it(surface: str) -> N
 @pytest.mark.parametrize("token", sorted(REVIEWED_ORGANIZATION_TOKENS))
 def test_every_reviewed_organization_token_is_matched(token: str) -> None:
     assert reviewed_non_person_text_pattern(f"{token.title()} Sleman") == "organization_token"
+
+
+def _match_lengths(pattern: re.Pattern[str]) -> tuple[int, int]:
+    """Shortest and longest string the regex can match, as the regex compiler computes them."""
+    return re._parser.parse(pattern.pattern, pattern.flags).getwidth()  # noqa: SLF001
+
+
+def test_source_repair_length_caps_follow_their_regexes() -> None:
+    assert _match_lengths(source_repairs._GLUED_RE)[0] == source_repairs._GLUED_MIN_LENGTH  # noqa: SLF001
+    joined = [_match_lengths(source_repairs._JOINED_CAPS_RE), _match_lengths(source_repairs._JOINED_MIXED_RE)]  # noqa: SLF001
+    lengths = source_repairs._JOINED_TOKEN_LENGTHS  # noqa: SLF001
+    assert (min(lo for lo, _ in joined), max(hi for _, hi in joined)) == (lengths[0], lengths[-1])
+    assert _match_lengths(source_repairs._INITIALS_SURNAME_RE)[1] == source_repairs._INITIALS_SURNAME_MAX_LENGTH  # noqa: SLF001
+    most = source_repairs._MAX_SURNAME_INITIALS  # noqa: SLF001
+    assert source_repairs._INITIALS_SURNAME_RE.fullmatch("A" * most)  # noqa: SLF001
+    assert not source_repairs._INITIALS_SURNAME_RE.fullmatch("A" * (most + 1))  # noqa: SLF001

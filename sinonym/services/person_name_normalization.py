@@ -759,7 +759,12 @@ def _is_canonical_simple_given_or_surname(token: str) -> bool:
 
 
 class PersonNameNormalizationService:
-    """Normalize raw or structured personal names without Chinese routing."""
+    """Normalize raw or structured personal names without Chinese routing.
+
+    The service holds no state, so ``normalize_text``, ``normalize_components`` and ``_canonicalize_token`` share one
+    per-process cache that a module-level instance fills. A subclass override or a monkeypatch of the ``_uncached``
+    methods is therefore not seen through these entry points; call the ``_uncached`` method directly instead.
+    """
 
     def normalize_text(
         self,

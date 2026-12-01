@@ -608,7 +608,12 @@ def _han_to_kana_boundary(value: str) -> int | None:
 
 
 class EastAsianNameOrderService:
-    """Infer only the family-first cases supported by conservative evidence."""
+    """Infer only the family-first cases supported by conservative evidence.
+
+    The service holds no state, so ``_infer_romanized_resolution`` shares one per-process cache that a module-level
+    instance fills. A subclass override or a monkeypatch of ``_infer_romanized_resolution_uncached`` is therefore not
+    seen through it.
+    """
 
     @staticmethod
     def _is_reviewed_japanese_given_first_exact_surface(raw_name: str) -> bool:

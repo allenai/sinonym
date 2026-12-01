@@ -1533,22 +1533,26 @@ def _reviewed_paper_wide_dotted_surname_initial_assignment(
     return selected if all(_reviewed_dotted_surname_initial_row(peer) is not None for peer in paper_authors) else None
 
 
+def _has_trailing_affiliation_shape(source: SourceAuthorFields) -> bool:
+    """Return whether one row has the fields the trailing ``a`` repair reads, before any lookup."""
+    return not (
+        (source.middle_names or "").strip()
+        or (source.suffix or "").strip()
+        or _ASCII_HYPHENATED_WORD_RE.fullmatch((source.first_name or "").strip()) is None
+        or _TRAILING_AFFILIATION_SURNAME_RE.fullmatch((source.last_name or "").strip()) is None
+    )
+
+
 def _reviewed_trailing_affiliation_row(
     source: SourceAuthorFields,
     normalizer: PersonNameNormalizationService,
     surname_is_recognized: Callable[[str], bool],
 ) -> NameComponents | None:
     """Remove one paper-wide lowercase ``a`` affiliation marker."""
-    given = (source.first_name or "").strip()
-    source_last = (source.last_name or "").strip()
-    if (
-        (source.middle_names or "").strip()
-        or (source.suffix or "").strip()
-        or _ASCII_HYPHENATED_WORD_RE.fullmatch(given) is None
-        or _TRAILING_AFFILIATION_SURNAME_RE.fullmatch(source_last) is None
-    ):
+    if not _has_trailing_affiliation_shape(source):
         return None
-    surname = source_last[:-1]
+    given = (source.first_name or "").strip()
+    surname = (source.last_name or "").strip()[:-1]
     if not surname_is_recognized(surname):
         return None
     return _normalized_exact_endpoints(normalizer, given_name=given, surname=surname)
@@ -1564,11 +1568,8 @@ def _reviewed_paper_wide_trailing_affiliation_assignment(
     # runs once per author, so building the roster key for every author of a huge paper is quadratic
     if len(paper_authors) not in _REVIEWED_TRAILING_AFFILIATION_ROSTER_SIZES:
         return None
-    if (
-        (source.middle_names or "").strip()
-        or (source.suffix or "").strip()
-        or not (source.last_name or "").rstrip().endswith("a")
-    ):
+    # the row's own shape test, so the roster key is built only for rows the repair can change
+    if not _has_trailing_affiliation_shape(source):
         return None
     roster_key = tuple(_source_component_key(peer) for peer in paper_authors)
     if roster_key not in _REVIEWED_TRAILING_AFFILIATION_ROSTERS:

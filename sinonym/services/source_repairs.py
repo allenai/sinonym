@@ -61,6 +61,8 @@ def _empty(value: str | None) -> bool:
 
 
 _GLUED_RE = re.compile(r"([^\W\d_]{3,})([A-Z])(\.?)")
+# the shortest _GLUED_RE match; tests/test_timo_guard_parity.py ties the two
+_GLUED_MIN_LENGTH = 4
 # Words that open organization strings or are titles and particles, which the source counts also list as first names.
 _NOT_GIVEN_WORDS = frozenset(
     {
@@ -108,7 +110,7 @@ def unglue_given_initial(first: str | None, middle: str | None, last: str | None
     if not _empty(suffix) or not _empty(middle):
         return None
     stripped_first = (first or "").strip()
-    if len(stripped_first) < 4:  # noqa: PLR2004
+    if len(stripped_first) < _GLUED_MIN_LENGTH:
         return None
     if stripped_first.isascii():
         # Match requires 3+ letters followed by an uppercase ASCII letter (and optional trailing '.').
@@ -402,6 +404,8 @@ def strip_contributor_role(first: str | None, middle: str | None, last: str | No
     return rest[0], " ".join(rest[1:]) or None
 _JOINED_CAPS_RE = re.compile(r"([A-Z]{2,3})\.?")
 _JOINED_MIXED_RE = re.compile(r"[A-Z][a-z]")
+# every length _JOINED_CAPS_RE or _JOINED_MIXED_RE can match; tests/test_timo_guard_parity.py ties them
+_JOINED_TOKEN_LENGTHS = range(2, 5)
 _ROMAN_NUMERAL_RE = re.compile(r"(?=[IVX])X{0,2}(?:IX|IV|V?I{0,3})", re.IGNORECASE)  # I to XXIX: regnal numbers
 # Words that are not a surname after joined initials: titles, degrees, suffixes and company words.
 _NOT_SURNAMES = frozenset(
@@ -480,7 +484,7 @@ def split_joined_initials(first: str | None, middle: str | None, last: str | Non
     if not _empty(suffix) or not _empty(middle):
         return None
     token = (first or "").strip()
-    if not (2 <= len(token) <= 4):  # noqa: PLR2004
+    if len(token) not in _JOINED_TOKEN_LENGTHS:
         return None
     caps = _JOINED_CAPS_RE.fullmatch(token)
     if caps is not None:
@@ -532,7 +536,7 @@ def split_joined_middle_initials(  # noqa: C901, PLR0911
     if not given or not middle_parts or given.endswith(","):
         return None
     token, *particles = middle_parts
-    if not (2 <= len(token) <= 4):  # noqa: PLR2004
+    if len(token) not in _JOINED_TOKEN_LENGTHS:
         return None
     if not _plain_surname(_surname_before_suffix(last)):
         return None
@@ -887,6 +891,9 @@ def space_hyphenated_generation(first: str | None, middle: str | None, last: str
 
 
 _INITIALS_SURNAME_RE = re.compile(r"(?:[A-Z]\.?\s?){1,3}")
+# the most initials and the longest match of _INITIALS_SURNAME_RE; tests/test_timo_guard_parity.py ties them
+_MAX_SURNAME_INITIALS = 3
+_INITIALS_SURNAME_MAX_LENGTH = 9
 # one-letter Korean and Vietnamese surnames (O, U, E, Y, I) written alone in the surname field
 _ONE_LETTER_SURNAMES = frozenset({"O", "U", "E", "Y", "I"})
 
@@ -905,9 +912,13 @@ def swap_initials_surname(first: str | None, middle: str | None, last: str | Non
     word, initials = (first or "").strip(), (last or "").strip()
     if (
         not initials
-        or len(initials) > 9  # noqa: PLR2004
+        or len(initials) > _INITIALS_SURNAME_MAX_LENGTH
         or not initials[0].isupper()
-        or (len(initials) > 3 and "." not in initials and not any(ch.isspace() for ch in initials))  # noqa: PLR2004
+        or (
+            len(initials) > _MAX_SURNAME_INITIALS
+            and "." not in initials
+            and not any(ch.isspace() for ch in initials)
+        )
     ):
         return None
     if " " in word or not _INITIALS_SURNAME_RE.fullmatch(initials):
