@@ -131,7 +131,24 @@ def test_ascii_surface_fast_path_skips_unicode_scans(monkeypatch: pytest.MonkeyP
     )
 
 
-@pytest.mark.parametrize("raw_name", ["John Smith", "JOHN SMITH", "jOhN mCdonald", "A Li", "CS Smith", "Ben Sherwood"])
+@pytest.mark.parametrize(
+    "raw_name",
+    [
+        "John Smith",
+        "JOHN SMITH",
+        "jOhN mCdonald",
+        "A Li",
+        "CS Smith",
+        "Ben Sherwood",
+        "J. Smith",
+        "Jean-luc Dupont",
+        "John A. Smith",
+        "Mary Ann Smith",
+        "Anna-Maria J. Rossi",
+        "John A. B. Smith",
+        "J. A. B. Smith",
+    ],
+)
 def test_simple_two_token_fast_path_matches_full_pipeline(
     normalizer: PersonNameNormalizationService,
     monkeypatch: pytest.MonkeyPatch,
@@ -146,7 +163,8 @@ def test_simple_two_token_fast_path_matches_full_pipeline(
         lambda _self, _raw_name: None,
     )
 
-    assert normalizer.normalize_text(raw_name) == fast_result
+    # the uncached entry point: normalize_text would return a cached fast-path result
+    assert normalizer._normalize_text_uncached(raw_name) == fast_result  # noqa: SLF001
 
 
 @pytest.mark.parametrize(
