@@ -177,6 +177,7 @@ CREDENTIAL_WORDS = frozenset(
         *("franzcp", "frcog", "frcophth", "frcp", "frcpath", "frcpc", "frcpch", "frcpe", "frcpi", "frcpsych", "frcr"),
         *("frcs", "frcsc", "frcse", "frcsed", "frcsi"),
         *("mrcgp", "mrcog", "mrcp", "mrcpch", "mrcpi", "mrcpsych", "mrcs", "mrcsed", "mrcvs"),
+        *("arrt", "bcps", "bsoptom", "dmsci", "dvm", "facog", "fismrm", "fjsim", "frcssn", "mmsc", "pstat", "rpn"),
     },
 )
 # Degrees whose capitals or Title case are also people's middle initials (MSC, MPH, LLM in Dutch and Brazilian names) or
@@ -998,6 +999,38 @@ def move_middle_suffix(first: str | None, middle: str | None, last: str | None, 
     if before:
         before = [*before[:-1], before[-1].rstrip(",")]
     return first, " ".join(before) or None, f"{surname} {_MIDDLE_SUFFIXES[word]}"
+
+
+_LEADING_SUFFIXES = frozenset({"Jr", "Jr."})
+# ``Jh``, ``Jmw``: joined initials, which the middle field would have spelled out (no vowel, so not a name)
+_JOINED_CONSONANT_INITIALS_RE = re.compile(r"[A-Z][b-df-hj-np-tv-xz]{1,2}")
+_GIVEN_TOKEN_RE = re.compile(r"[^\W\d_]+(?:[-'\u2019.][^\W\d_]+)*\.?")
+
+
+def move_leading_suffix(first: str | None, middle: str | None, last: str | None, suffix: str | None):
+    """``Jr.`` / ``James A.`` / ``Schultz`` -> ``("James", "A.", "Schultz Jr.")``: a source that rotated the name one
+    field to the left (MAG) writes the suffix as the first field and the given name in the middle field.
+
+    Only title-case ``Jr`` and ``Jr.``: capital ``JR`` is mostly the initials J. R. (``JR`` / - / ``Puddefoot``), ``Junior``
+    is mostly a given name (Brazilian) and ``Sr.`` can be Sister. With an empty middle field it stays: in PDF extraction
+    (``Jr`` / - / ``Eduardo Mortani Barbosa``) the Jr can belong to the author before. Not when the source has a suffix,
+    a suffix after the surname, or a romanized East Asian name, where Jr is the Taiwanese spelling of the syllable zhi
+    (``Jr`` / ``Ming`` / ``Miao`` can be Jr-Ming Miao). Joined initials are spelled out as the middle field would be.
+    """
+    if (first or "").strip() not in _LEADING_SUFFIXES or not _empty(suffix):
+        return None
+    tokens = [token for token in (middle or "").split() if any(ch.isalpha() for ch in token)]
+    surname = (last or "").strip()
+    if not tokens or not all(_GIVEN_TOKEN_RE.fullmatch(token) and token not in _MIDDLE_SUFFIXES for token in tokens):
+        return None
+    if not _plain_surname(surname) or _surname_before_suffix(surname) != surname:
+        return None
+    if _east_asian_word(tokens[0]) and (_east_asian_surname(surname) or (len(tokens) == 1 and len(tokens[0]) > 2)):  # noqa: PLR2004
+        return None
+    joined = tokens[0] not in _MIXED_CASE_ABBREVIATIONS and tokens[0].lower() not in _NOT_MIDDLE_INITIALS
+    if joined and _JOINED_CONSONANT_INITIALS_RE.fullmatch(tokens[0]):
+        tokens = [f"{letter.upper()}." for letter in tokens[0]] + tokens[1:]
+    return tokens[0], " ".join(tokens[1:]) or None, f"{surname} {first.strip()}"
 
 
 FIELD_CLEANUPS: tuple[tuple[str, Callable], ...] = (

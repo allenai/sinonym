@@ -26,6 +26,7 @@ from sinonym.services.person_name_normalization import reviewed_source_cleanup_p
 from sinonym.services.source_repairs import clean_source_fields as _clean_source_fields
 from sinonym.services.source_repairs import keep_capitals_surname as _keep_capitals_surname
 from sinonym.services.source_repairs import load_glued_initial_prefixes as _load_glued_initial_prefixes
+from sinonym.services.source_repairs import move_leading_suffix as _move_leading_suffix
 from sinonym.services.source_repairs import move_middle_suffix as _move_middle_suffix
 from sinonym.services.source_repairs import repair_source_fields as _repair_source_fields
 from sinonym.services.source_repairs import strip_last_field_credentials as _strip_last_field_credentials
@@ -40,6 +41,9 @@ from sinonym.timo._resolution import (
     _reviewed_leading_title_or_credential_assignment,
 )
 from sinonym.timo._resolution import reviewed_exact_source_assignment as _reviewed_exact_source_assignment
+from sinonym.timo._resolution import (
+    reviewed_leading_jr_peer_assignment as _reviewed_leading_jr_peer_assignment,
+)
 from sinonym.utils.allcaps_given_words import load_allcaps_given_words as _load_allcaps_given_words
 from sinonym.utils.given_name_words import load_given_name_words as _load_given_name_words
 from sinonym.utils.korean_given_names import korean_given_form as _korean_given_form
@@ -93,6 +97,7 @@ def _repaired_source(
     author: SourceAuthorFields,
     *,
     move_suffix: bool = True,
+    peer_jr: bool = False,
 ) -> tuple[SourceAuthorFields, SourceAuthorFields | None]:
     """The source with a recoverable field defect repaired (services/source_repairs.py), else unchanged, and the source
     before the given-field credential repair when that repair applied (``None`` otherwise).
@@ -117,6 +122,11 @@ def _repaired_source(
         moved = _move_middle_suffix(author.first_name, author.middle_names, author.last_name, suffix)
     if moved is not None and not _reviewed_source(source):
         author = author.copy(update={"middle_names": moved[1], "last_name": moved[2]})
+    leading = None
+    if move_suffix and not peer_jr:
+        leading = _move_leading_suffix(author.first_name, author.middle_names, author.last_name, author.suffix)
+    if leading is not None and not _reviewed_source(source):
+        author = author.copy(update={"first_name": leading[0], "middle_names": leading[1], "last_name": leading[2]})
     repaired = _repair_source_fields(author.first_name, author.middle_names, author.last_name, author.suffix)
     if repaired is None:
         return author, None
@@ -124,6 +134,14 @@ def _repaired_source(
     if rule in _NEW_REPAIR_RULES and _reviewed_source(source):
         return author, None
     return author.copy(update={"first_name": first, "middle_names": middle or None}), author if rule == "credential" else None
+
+
+def _leading_jr_with_peer(authors: list[SourceAuthorFields], index: int) -> bool:
+    """The reviewed peer rule reads a leading Jr itself when the paper lists the same person without it."""
+    author = authors[index]
+    if (author.first_name or "").strip() not in {"Jr", "Jr."}:
+        return False
+    return _reviewed_leading_jr_peer_assignment(author, authors, index) is not None
 
 
 def _is_source_passthrough(author: ResolvedAuthorFields) -> bool:
@@ -362,7 +380,13 @@ class Predictor:
         ]
 
     def _predict_repaired(self, instances: list[Instance]) -> list[Prediction]:
-        repairs = [[_repaired_source(author) for author in instance.pp_authors] for instance in instances]
+        repairs = [
+            [
+                _repaired_source(author, peer_jr=_leading_jr_with_peer(instance.pp_authors, index))
+                for index, author in enumerate(instance.pp_authors)
+            ]
+            for instance in instances
+        ]
         repaired_instances = [
             instance
             if all(author is orig for (author, _), orig in zip(repaired, instance.pp_authors, strict=True))
