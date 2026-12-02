@@ -126,7 +126,9 @@ def _repaired_source(
     if move_suffix and not peer_jr:
         leading = _move_leading_suffix(author.first_name, author.middle_names, author.last_name, author.suffix)
     if leading is not None and not _reviewed_source(source):
-        author = author.copy(update={"first_name": leading[0], "middle_names": leading[1], "last_name": leading[2]})
+        author = author.copy(
+            update={"first_name": leading[0], "middle_names": leading[1], "last_name": leading[2], "suffix": None},
+        )
     repaired = _repair_source_fields(author.first_name, author.middle_names, author.last_name, author.suffix)
     if repaired is None:
         return author, None

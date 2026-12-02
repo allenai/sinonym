@@ -16,7 +16,13 @@ from functools import lru_cache
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
-from sinonym.chinese_names_data import KOREAN_GIVEN_PATTERNS, VALID_CHINESE_ONSETS, VALID_CHINESE_RIMES
+from sinonym.chinese_names_data import (
+    JAPANESE_SURNAMES,
+    KOREAN_GIVEN_PATTERNS,
+    SYLLABLE_RULES,
+    VALID_CHINESE_ONSETS,
+    VALID_CHINESE_RIMES,
+)
 from sinonym.resources import read_bytes
 from sinonym.services.person_name_normalization import (
     _CREDENTIAL_KEYS,
@@ -403,6 +409,8 @@ def strip_contributor_role(first: str | None, middle: str | None, last: str | No
     if not all(map(_name_word, rest)) or any(t.endswith(".") and len(t.rstrip(".")) > 1 and "." not in t[:-1] for t in rest):
         return None
     return rest[0], " ".join(rest[1:]) or None
+
+
 _JOINED_CAPS_RE = re.compile(r"([A-Z]{2,3})\.?")
 _JOINED_MIXED_RE = re.compile(r"[A-Z][a-z]")
 # every length _JOINED_CAPS_RE or _JOINED_MIXED_RE can match; tests/test_timo_guard_parity.py ties them
@@ -915,11 +923,7 @@ def swap_initials_surname(first: str | None, middle: str | None, last: str | Non
         not initials
         or len(initials) > _INITIALS_SURNAME_MAX_LENGTH
         or not initials[0].isupper()
-        or (
-            len(initials) > _MAX_SURNAME_INITIALS
-            and "." not in initials
-            and not any(ch.isspace() for ch in initials)
-        )
+        or (len(initials) > _MAX_SURNAME_INITIALS and "." not in initials and not any(ch.isspace() for ch in initials))
     ):
         return None
     if " " in word or not _INITIALS_SURNAME_RE.fullmatch(initials):
@@ -1002,9 +1006,64 @@ def move_middle_suffix(first: str | None, middle: str | None, last: str | None, 
 
 
 _LEADING_SUFFIXES = frozenset({"Jr", "Jr."})
-# ``Jh``, ``Jmw``: joined initials, which the middle field would have spelled out (no vowel, so not a name)
-_JOINED_CONSONANT_INITIALS_RE = re.compile(r"[A-Z][b-df-hj-np-tv-xz]{1,2}")
+# ``Jmw``: joined initials, which the middle field would have spelled out (no vowel and no y, so not a name)
+_JOINED_CONSONANT_INITIALS_RE = re.compile(r"[B-DF-HJ-NP-TV-XZ][b-df-hj-np-tv-xz]{1,2}")
 _GIVEN_TOKEN_RE = re.compile(r"[^\W\d_]+(?:[-'\u2019.][^\W\d_]+)*\.?")
+_DOTTED_INITIALS_RE = re.compile(r"(?:[A-Z]\.){1,3}")
+_WORD_PART_RE = re.compile(r"[-'\u2019.]")
+_WADE_GILES_ONSETS = (("hs", "x"), ("tz", "z"), ("ts", "z"))
+_WADE_GILES_FINALS = (("ieh", "ie"), ("ueh", "ue"), ("ih", "i"), ("eh", "e"), ("uei", "ui"), ("ien", "ian"))
+_WADE_GILES_FINALS += (("iung", "iong"), ("ung", "ong"))
+_NOT_LEADING_JR_GIVEN_KEYS = CREDENTIAL_WORDS | _CREDENTIAL_KEYS | _TITLE_KEYS | _TITLE_WORDS
+
+
+def _wade_giles_syllable(word: str) -> bool:
+    """A Wade-Giles or Taiwanese spelling of a Mandarin syllable (``Hsieh``, ``Tseng``, ``Yeh``, ``Hsiung``)."""
+    key = word.lower()
+    if key in SYLLABLE_RULES:
+        return True
+    pinyin = key
+    for old, new in _WADE_GILES_ONSETS:
+        if pinyin.startswith(old):
+            pinyin = new + pinyin[len(old) :]
+            break
+    for old, new in _WADE_GILES_FINALS:
+        if pinyin.endswith(old):
+            pinyin = pinyin[: -len(old)] + new
+            break
+    return pinyin != key and _east_asian_syllable(pinyin)
+
+
+def _east_asian_like(word: str) -> bool:
+    """Any part of a hyphenated word (``Ming-Hsien``) is a romanized East Asian syllable in any spelling or a Japanese
+    surname."""
+    parts = [part for part in _WORD_PART_RE.split(word) if len(part) > 1]
+    return any(_east_asian_word(part) or _wade_giles_syllable(part) or part.lower() in JAPANESE_SURNAMES for part in parts)
+
+
+def _word_after_initial(tokens: list[str]) -> bool:
+    """A given-name word after an initial (``Edward W. Henrietta``, ``J. H. Mason``) is mostly a place or a coauthor run
+    into the field, which the parser would join to the surname; a surname particle there (``Charles E. Von``) is not."""
+    initial = False
+    for token in tokens:
+        if _DOTTED_INITIALS_RE.fullmatch(token) or (len(token) == 1 and token.isupper()):
+            initial = True
+        elif initial and token.casefold().rstrip(".") not in _LAST_FIELD_PARTICLES | _REPEATED_PARTICLES | {"dela", "st", "mc"}:
+            return True
+    return False
+
+
+def _leading_jr_given_tokens(tokens: list[str]) -> bool:
+    """The middle-field words of :func:`move_leading_suffix` read as a given name and its initials."""
+    if not tokens or not all(_GIVEN_TOKEN_RE.fullmatch(token) and token not in _MIDDLE_SUFFIXES for token in tokens):
+        return False
+    if not tokens[0][0].isupper() or all(token.casefold() in _REPEATED_PARTICLES | _LAST_FIELD_PARTICLES for token in tokens):
+        return False
+    if any(re.sub(r"\W", "", token).casefold() in _NOT_LEADING_JR_GIVEN_KEYS for token in tokens):
+        return False
+    if len(tokens) == 1 and sum(ch.isalpha() for ch in tokens[0]) <= 2 and not _DOTTED_INITIALS_RE.fullmatch(tokens[0]):  # noqa: PLR2004
+        return False
+    return not _word_after_initial(tokens)
 
 
 def move_leading_suffix(first: str | None, middle: str | None, last: str | None, suffix: str | None):
@@ -1013,23 +1072,29 @@ def move_leading_suffix(first: str | None, middle: str | None, last: str | None,
 
     Only title-case ``Jr`` and ``Jr.``: capital ``JR`` is mostly the initials J. R. (``JR`` / - / ``Puddefoot``), ``Junior``
     is mostly a given name (Brazilian) and ``Sr.`` can be Sister. With an empty middle field it stays: in PDF extraction
-    (``Jr`` / - / ``Eduardo Mortani Barbosa``) the Jr can belong to the author before. Not when the source has a suffix,
-    a suffix after the surname, or a romanized East Asian name, where Jr is the Taiwanese spelling of the syllable zhi
-    (``Jr`` / ``Ming`` / ``Miao`` can be Jr-Ming Miao). Joined initials are spelled out as the middle field would be.
+    (``Jr`` / - / ``Eduardo Mortani Barbosa``) the Jr can belong to the author before. Not when the source has a suffix
+    or a suffix after the surname, and not when the middle field holds only particles (``de``) or any credential or
+    title (``MD``, ``Dr.``), leaving no given name. Not when the surname or any middle word reads as a romanized East
+    Asian syllable, in pinyin, Wade-Giles or Taiwanese spelling: there Jr is the Taiwanese spelling of the syllable zhi
+    (``Jr`` / ``Ming-Hsien`` / ``Lin``, ``Jr`` / ``Yi`` / ``Hsieh``). A lone middle word of one or two letters stays
+    unless it is a dotted initial (``Jr`` / ``Al`` / ``Smith``, ``Jr`` / ``Jh`` / ``Abel``). Joined consonant initials
+    (``Jmw``) are spelled out as the middle field would be.
     """
-    if (first or "").strip() not in _LEADING_SUFFIXES or not _empty(suffix):
+    if (first or "").strip() not in _LEADING_SUFFIXES or any(ch.isalnum() for ch in suffix or ""):
         return None
     tokens = [token for token in (middle or "").split() if any(ch.isalpha() for ch in token)]
     surname = (last or "").strip()
-    if not tokens or not all(_GIVEN_TOKEN_RE.fullmatch(token) and token not in _MIDDLE_SUFFIXES for token in tokens):
+    if not _leading_jr_given_tokens(tokens):
         return None
     if not _plain_surname(surname) or _surname_before_suffix(surname) != surname:
         return None
-    if _east_asian_word(tokens[0]) and (_east_asian_surname(surname) or (len(tokens) == 1 and len(tokens[0]) > 2)):  # noqa: PLR2004
+    if _east_asian_surname(surname) or _east_asian_like(surname.split()[-1]):
+        return None
+    if any(_east_asian_like(token) for token in tokens if not _DOTTED_INITIALS_RE.fullmatch(token)):
         return None
     joined = tokens[0] not in _MIXED_CASE_ABBREVIATIONS and tokens[0].lower() not in _NOT_MIDDLE_INITIALS
     if joined and _JOINED_CONSONANT_INITIALS_RE.fullmatch(tokens[0]):
-        tokens = [f"{letter.upper()}." for letter in tokens[0]] + tokens[1:]
+        tokens = [f"{letter}." for letter in tokens[0].upper()] + tokens[1:]
     return tokens[0], " ".join(tokens[1:]) or None, f"{surname} {first.strip()}"
 
 

@@ -2,7 +2,8 @@
 
 import pytest
 
-from sinonym.services.source_repairs import is_credential_token
+from sinonym.coretypes.routing_resolution import ResolutionReason
+from sinonym.services.source_repairs import is_credential_token, move_leading_suffix
 from sinonym.timo.interface import Instance, Predictor, SourceAuthorFields
 
 LEADING_JR_CASES = [
@@ -11,8 +12,12 @@ LEADING_JR_CASES = [
     (("Jr", "Floyd L.", "Wormley", None), ("Floyd", "L.", "Wormley", "Jr")),
     (("Jr", ". William H.", "Warren", None), ("William", "H.", "Warren", "Jr")),
     (("Jr.", "Henry E.", "Kyburg", None), ("Henry", "E.", "Kyburg", "Jr.")),
-    (("Jr", "Jh", "Abel", None), ("J.", "H.", "Abel", "Jr")),
-    (("Jr", "Jf", "Rose", None), ("J.", "F.", "Rose", "Jr")),
+    (("Jr", "Jmw", "Rose", None), ("J.", "M. W.", "Rose", "Jr")),
+    (("Jr", "J.", "Abel", None), ("J.", "", "Abel", "Jr")),
+    (("Jr.", "James A.", "Schultz", "."), ("James", "A.", "Schultz", "Jr.")),
+    (("Jr.", "James A.", "Schultz", " "), ("James", "A.", "Schultz", "Jr.")),
+    (("Jr", "Mary Ann", "Smith", None), ("Mary", "Ann", "Smith", "Jr")),
+    (("Jr.", "Charles E. Von", "Nostitz", None), ("Charles", "E.", "Von Nostitz", "Jr.")),
 ]
 LEADING_JR_CONTROLS = [
     ("Jr", None, "Eduardo Mortani Barbosa", None),
@@ -26,6 +31,33 @@ LEADING_JR_CONTROLS = [
     ("Jr", "Ming", "Miao", None),
     ("Jr", "ARISE", "Consortium", None),
     ("Jr", "William H.", "Warren", "III"),
+    ("Jr", "Yi", "Hsieh", None),
+    ("Jr", "Chun Hsien", "Tseng", None),
+    ("Jr", "Yu", "Tsai", None),
+    ("Jr", "Li", "Tsai", None),
+    ("Jr", "Hu", "Tsai", None),
+    ("Jr", "Wu", "Tsai", None),
+    ("Jr", "Ming-Hsien", "Lin", None),
+    ("Jr", "Wei", "Yeh", None),
+    ("Jr", "Hong", "Hsiung", None),
+    ("Jr", "Robert", "Kuo", None),
+    ("Jr", "Jh", "Abel", None),
+    ("Jr", "Jf", "Rose", None),
+    ("Jr.", "Al", "Smith", None),
+    ("Jr", "El", "Smith", None),
+    ("Jr", "Om", "Smith", None),
+    ("Jr", "Abd", "Smith", None),
+    ("Jr", "An", "Smith", None),
+    ("Jr.", "MD", "Smith", None),
+    ("Jr.", "Dr.", "Smith", None),
+    ("Jr.", "Dr. PhD", "Smith", None),
+    ("Jr", "de", "Souza", None),
+    ("Jr", "Da", "Silva", None),
+    ("Jr", "dos", "Santos", None),
+    ("Jr.", "Edward W. Henrietta", "Mallow", None),
+    ("Jr.", "J. H. Mason", "Knox", None),
+    ("Jr.", "Ph.D", "Douglas Goldsmith", None),
+    ("Jr", "Taro", "Sato", None),
 ]
 
 
@@ -44,7 +76,28 @@ def test_leading_jr_before_rotated_given_name_moves_to_suffix(predictor: Predict
 @pytest.mark.parametrize("source", LEADING_JR_CONTROLS)
 def test_leading_jr_left_when_ambiguous(predictor: Predictor, source: tuple) -> None:
     first, _, _, _ = source
-    assert _resolve(predictor, source)[0] == first
+    resolved = _resolve(predictor, source)
+    assert resolved[0] == first
+    assert resolved[3] != first
+
+
+@pytest.mark.parametrize(
+    ("first", "middle", "last", "suffix"),
+    [("Jr", "Abd", "Smith", None), ("Jr", "Jmw", "Rose", None), ("Jr.", "Al", "Smith", None), ("Jr", "Yi", "Hsieh", None)],
+)
+def test_move_leading_suffix_guards(first: str, middle: str, last: str, suffix: str | None) -> None:
+    expected = ("J.", "M. W.", "Rose Jr") if middle == "Jmw" else None
+    assert move_leading_suffix(first, middle, last, suffix) == expected
+
+
+def test_leading_jr_peer_rule_takes_precedence(predictor: Predictor) -> None:
+    source = SourceAuthorFields(first_name="Jr.", middle_names="John B.", last_name="Cobb")
+    peer = SourceAuthorFields(first_name="John", middle_names="B", last_name="Cobb")
+    with_peer = predictor.predict_batch([Instance(pp_authors=[source, peer])])[0].authors[0]
+    alone = predictor.predict_batch([Instance(pp_authors=[source])])[0].authors[0]
+    assert with_peer.resolution_reason is ResolutionReason.REVIEWED_SOURCE_PATTERN_ASSIGNMENT
+    assert alone.resolution_reason is not ResolutionReason.REVIEWED_SOURCE_PATTERN_ASSIGNMENT
+    assert (with_peer.first_name, with_peer.suffix) == (alone.first_name, alone.suffix) == ("John", "Jr.")
 
 
 @pytest.mark.parametrize("token", ["PStat", "FRCSSN", "ARRT", "DMSci", "FJSIM", "DVM", "Dvm", "MMSc", "BCPS"])
