@@ -93,6 +93,9 @@ def _reviewed_source(author: SourceAuthorFields) -> bool:
     )
 
 
+_SURNAME_WORDS_RE = re.compile(r"[^\W\d_]+")
+
+
 def _repaired_source(
     author: SourceAuthorFields,
     *,
@@ -139,10 +142,17 @@ def _repaired_source(
 
 
 def _leading_jr_with_peer(authors: list[SourceAuthorFields], index: int) -> bool:
-    """The reviewed peer rule reads a leading Jr itself when the paper lists the same person without it."""
+    """A leading Jr on a paper that lists another author with the same surname is left to the reviewed peer rule, which
+    reads it only with exactly one exact peer; with several or partial peers (``J. Schultz``) it stays as written."""
     author = authors[index]
     if (author.first_name or "").strip() not in {"Jr", "Jr."}:
         return False
+    words = _SURNAME_WORDS_RE.findall((author.last_name or "").casefold())
+    if words and any(
+        other != index and words[-1] in _SURNAME_WORDS_RE.findall((peer.last_name or "").casefold())
+        for other, peer in enumerate(authors)
+    ):
+        return True
     return _reviewed_leading_jr_peer_assignment(author, authors, index) is not None
 
 

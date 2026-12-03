@@ -183,12 +183,17 @@ CREDENTIAL_WORDS = frozenset(
         *("franzcp", "frcog", "frcophth", "frcp", "frcpath", "frcpc", "frcpch", "frcpe", "frcpi", "frcpsych", "frcr"),
         *("frcs", "frcsc", "frcse", "frcsed", "frcsi"),
         *("mrcgp", "mrcog", "mrcp", "mrcpch", "mrcpi", "mrcpsych", "mrcs", "mrcsed", "mrcvs"),
-        *("arrt", "bcps", "bsoptom", "dmsci", "dvm", "facog", "fismrm", "fjsim", "frcssn", "mmsc", "pstat", "rpn"),
+        *("bsoptom", "facog", "fismrm", "fjsim", "frcssn"),
     },
 )
 # Degrees whose capitals or Title case are also people's middle initials (MSC, MPH, LLM in Dutch and Brazilian names) or
 # given names (Edd, Beng, Meng); only their degree spelling counts: mixed case (MSc, EdD) or dots inside (M.Sc., LL.M.).
-SPELLED_CREDENTIAL_WORDS = frozenset({"msc", "bsc", "dsc", "scd", "mph", "llm", "llb", "edd", "meng", "beng"})
+SPELLED_CREDENTIAL_WORDS = frozenset(
+    {
+        *("msc", "bsc", "dsc", "scd", "mph", "llm", "llb", "edd", "meng", "beng"),
+        *("arrt", "bcps", "dmsci", "dvm", "mmsc", "pstat", "rpn"),
+    },
+)
 _CREDENTIAL_PUNCTUATION_RE = re.compile(r"[.,;:()]")
 _LETTER_INITIALS_RE = re.compile(r"(?:[^\W\d_]\.)+[^\W\d_]?\.?,?")
 _NAME_TOKEN_RE = re.compile(r"[^\W\d_]+(?:[-'\u2019.][^\W\d_]+)*\.?")
@@ -1006,15 +1011,12 @@ def move_middle_suffix(first: str | None, middle: str | None, last: str | None, 
 
 
 _LEADING_SUFFIXES = frozenset({"Jr", "Jr."})
-# ``Jmw``: joined initials, which the middle field would have spelled out (no vowel and no y, so not a name)
-_JOINED_CONSONANT_INITIALS_RE = re.compile(r"[B-DF-HJ-NP-TV-XZ][b-df-hj-np-tv-xz]{1,2}")
-_GIVEN_TOKEN_RE = re.compile(r"[^\W\d_]+(?:[-'\u2019.][^\W\d_]+)*\.?")
 _DOTTED_INITIALS_RE = re.compile(r"(?:[A-Z]\.){1,3}")
-_WORD_PART_RE = re.compile(r"[-'\u2019.]")
+_WORD_PART_RE = re.compile(r"[-'’.]")
 _WADE_GILES_ONSETS = (("hs", "x"), ("tz", "z"), ("ts", "z"))
 _WADE_GILES_FINALS = (("ieh", "ie"), ("ueh", "ue"), ("ih", "i"), ("eh", "e"), ("uei", "ui"), ("ien", "ian"))
 _WADE_GILES_FINALS += (("iung", "iong"), ("ung", "ong"))
-_NOT_LEADING_JR_GIVEN_KEYS = CREDENTIAL_WORDS | _CREDENTIAL_KEYS | _TITLE_KEYS | _TITLE_WORDS
+_NOT_LEADING_JR_GIVEN_KEYS = CREDENTIAL_WORDS | SPELLED_CREDENTIAL_WORDS | _CREDENTIAL_KEYS | _TITLE_KEYS | _TITLE_WORDS
 
 
 def _wade_giles_syllable(word: str) -> bool:
@@ -1041,27 +1043,40 @@ def _east_asian_like(word: str) -> bool:
     return any(_east_asian_word(part) or _wade_giles_syllable(part) or part.lower() in JAPANESE_SURNAMES for part in parts)
 
 
+def _initials_token(token: str) -> bool:
+    return bool(_DOTTED_INITIALS_RE.fullmatch(token)) or (len(token) == 1 and token.isupper())
+
+
+def _western_given_word(token: str) -> bool:
+    """Every part of the word (``Jean-Paul``) is capitalized and one the corpus writes almost only as a given name
+    (``token_role``). That list holds a few Mandarin syllables (``Huei``, ``Tze``), which do not count."""
+    parts = _WORD_PART_RE.split(token)
+    return all(part and part[0].isupper() and token_role(part) == "given" and not _wade_giles_syllable(part) for part in parts)
+
+
 def _word_after_initial(tokens: list[str]) -> bool:
     """A given-name word after an initial (``Edward W. Henrietta``, ``J. H. Mason``) is mostly a place or a coauthor run
-    into the field, which the parser would join to the surname; a surname particle there (``Charles E. Von``) is not."""
+    into the field, which the parser would join to the surname."""
     initial = False
     for token in tokens:
-        if _DOTTED_INITIALS_RE.fullmatch(token) or (len(token) == 1 and token.isupper()):
+        if _initials_token(token):
             initial = True
-        elif initial and token.casefold().rstrip(".") not in _LAST_FIELD_PARTICLES | _REPEATED_PARTICLES | {"dela", "st", "mc"}:
+        elif initial and _western_given_word(token):
             return True
     return False
 
 
 def _leading_jr_given_tokens(tokens: list[str]) -> bool:
-    """The middle-field words of :func:`move_leading_suffix` read as a given name and its initials."""
-    if not tokens or not all(_GIVEN_TOKEN_RE.fullmatch(token) and token not in _MIDDLE_SUFFIXES for token in tokens):
+    """The middle-field words of :func:`move_leading_suffix` are a given name and its initials: each word an initial,
+    a given-name word (:func:`_western_given_word`) or, after the first, a surname particle (``Del``, ``Mac``)."""
+    particles = _LAST_FIELD_PARTICLES | _REPEATED_PARTICLES | {"dela", "st", "mc"}
+    if not tokens or not (_initials_token(tokens[0]) or _western_given_word(tokens[0])):
         return False
-    if not tokens[0][0].isupper() or all(token.casefold() in _REPEATED_PARTICLES | _LAST_FIELD_PARTICLES for token in tokens):
+    if not all(_initials_token(t) or _western_given_word(t) or t.rstrip(".").casefold() in particles for t in tokens[1:]):
         return False
     if any(re.sub(r"\W", "", token).casefold() in _NOT_LEADING_JR_GIVEN_KEYS for token in tokens):
         return False
-    if len(tokens) == 1 and sum(ch.isalpha() for ch in tokens[0]) <= 2 and not _DOTTED_INITIALS_RE.fullmatch(tokens[0]):  # noqa: PLR2004
+    if len(tokens) == 1 and len(tokens[0]) <= 2 and not _DOTTED_INITIALS_RE.fullmatch(tokens[0]):  # noqa: PLR2004
         return False
     return not _word_after_initial(tokens)
 
@@ -1070,19 +1085,18 @@ def move_leading_suffix(first: str | None, middle: str | None, last: str | None,
     """``Jr.`` / ``James A.`` / ``Schultz`` -> ``("James", "A.", "Schultz Jr.")``: a source that rotated the name one
     field to the left (MAG) writes the suffix as the first field and the given name in the middle field.
 
-    Only title-case ``Jr`` and ``Jr.``: capital ``JR`` is mostly the initials J. R. (``JR`` / - / ``Puddefoot``), ``Junior``
-    is mostly a given name (Brazilian) and ``Sr.`` can be Sister. With an empty middle field it stays: in PDF extraction
-    (``Jr`` / - / ``Eduardo Mortani Barbosa``) the Jr can belong to the author before. Not when the source has a suffix
-    or a suffix after the surname, and not when the middle field holds only particles (``de``) or any credential or
-    title (``MD``, ``Dr.``), leaving no given name. Not when the surname or any middle word reads as a romanized East
-    Asian syllable, in pinyin, Wade-Giles or Taiwanese spelling: there Jr is the Taiwanese spelling of the syllable zhi
-    (``Jr`` / ``Ming-Hsien`` / ``Lin``, ``Jr`` / ``Yi`` / ``Hsieh``). A lone middle word of one or two letters stays
-    unless it is a dotted initial (``Jr`` / ``Al`` / ``Smith``, ``Jr`` / ``Jh`` / ``Abel``). Joined consonant initials
-    (``Jmw``) are spelled out as the middle field would be.
+    Only when the middle field reads as a Western given name: initials and words the corpus writes almost only as a
+    given name (:func:`_leading_jr_given_tokens`). Anything else stays as written: a Taiwanese given name whose first
+    syllable is spelled Jr (``Jr`` / ``Jiun`` / ``Chern``), a group (``Jr`` / ``Research`` / ``Group``), a title or
+    credential (``Jr`` / ``Sgt`` / ``Pepper``, ``Jr.`` / ``MD`` / ``Smith``), an abbreviation (``Chs``) or a lone
+    undotted letter pair (``Al``, ``Jh``). Only title-case ``Jr`` and ``Jr.``: capital ``JR`` is mostly the initials
+    J. R., ``Junior`` is mostly a given name (Brazilian) and ``Sr.`` can be Sister. Not with an empty middle field (in
+    PDF extraction the Jr can belong to the author before), not when the source has a suffix or a suffix after the
+    surname, and not before an East Asian surname (``Jr`` / ``Huei`` / ``Lin``).
     """
     if (first or "").strip() not in _LEADING_SUFFIXES or any(ch.isalnum() for ch in suffix or ""):
         return None
-    tokens = [token for token in (middle or "").split() if any(ch.isalpha() for ch in token)]
+    tokens = (middle or "").split()
     surname = (last or "").strip()
     if not _leading_jr_given_tokens(tokens):
         return None
@@ -1090,11 +1104,6 @@ def move_leading_suffix(first: str | None, middle: str | None, last: str | None,
         return None
     if _east_asian_surname(surname) or _east_asian_like(surname.split()[-1]):
         return None
-    if any(_east_asian_like(token) for token in tokens if not _DOTTED_INITIALS_RE.fullmatch(token)):
-        return None
-    joined = tokens[0] not in _MIXED_CASE_ABBREVIATIONS and tokens[0].lower() not in _NOT_MIDDLE_INITIALS
-    if joined and _JOINED_CONSONANT_INITIALS_RE.fullmatch(tokens[0]):
-        tokens = [f"{letter}." for letter in tokens[0].upper()] + tokens[1:]
     return tokens[0], " ".join(tokens[1:]) or None, f"{surname} {first.strip()}"
 
 

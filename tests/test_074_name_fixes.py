@@ -9,63 +9,106 @@ from sinonym.timo.interface import Instance, Predictor, SourceAuthorFields
 LEADING_JR_CASES = [
     (("Jr.", "James A.", "Schultz", None), ("James", "A.", "Schultz", "Jr.")),
     (("Jr", "M.", "Finger", None), ("M.", "", "Finger", "Jr")),
-    (("Jr", "Floyd L.", "Wormley", None), ("Floyd", "L.", "Wormley", "Jr")),
-    (("Jr", ". William H.", "Warren", None), ("William", "H.", "Warren", "Jr")),
-    (("Jr.", "Henry E.", "Kyburg", None), ("Henry", "E.", "Kyburg", "Jr.")),
-    (("Jr", "Jmw", "Rose", None), ("J.", "M. W.", "Rose", "Jr")),
     (("Jr", "J.", "Abel", None), ("J.", "", "Abel", "Jr")),
     (("Jr.", "James A.", "Schultz", "."), ("James", "A.", "Schultz", "Jr.")),
     (("Jr.", "James A.", "Schultz", " "), ("James", "A.", "Schultz", "Jr.")),
     (("Jr", "Mary Ann", "Smith", None), ("Mary", "Ann", "Smith", "Jr")),
     (("Jr.", "Charles E. Von", "Nostitz", None), ("Charles", "E.", "Von Nostitz", "Jr.")),
+    (("Jr.", "R. Del", "Valle", None), ("R.", "", "Del Valle", "Jr.")),
+    (("Jr", "William", "Hunt", None), ("William", "", "Hunt", "Jr")),
+    (("Jr", "Juan", "Cruz", None), ("Juan", "", "Cruz", "Jr")),
+    (("Jr.", "Jean-Paul", "Martin", None), ("Jean-Paul", "", "Martin", "Jr.")),
 ]
-LEADING_JR_CONTROLS = [
-    ("Jr", None, "Eduardo Mortani Barbosa", None),
-    ("Jr", None, "Massyn", None),
-    ("JR", None, "Puddefoot", None),
-    ("JR", "Henry", "Puddefoot", None),
-    ("Junior", "Cesar", "Avanzi", None),
-    ("Junior", None, "Borella", None),
-    ("Sr.", "Mary", "Smith", None),
-    ("Jr", "Yu", "Lin", None),
-    ("Jr", "Ming", "Miao", None),
-    ("Jr", "ARISE", "Consortium", None),
-    ("Jr", "William H.", "Warren", "III"),
-    ("Jr", "Yi", "Hsieh", None),
-    ("Jr", "Chun Hsien", "Tseng", None),
-    ("Jr", "Yu", "Tsai", None),
-    ("Jr", "Li", "Tsai", None),
-    ("Jr", "Hu", "Tsai", None),
-    ("Jr", "Wu", "Tsai", None),
-    ("Jr", "Ming-Hsien", "Lin", None),
-    ("Jr", "Wei", "Yeh", None),
-    ("Jr", "Hong", "Hsiung", None),
-    ("Jr", "Robert", "Kuo", None),
-    ("Jr", "Jh", "Abel", None),
-    ("Jr", "Jf", "Rose", None),
-    ("Jr.", "Al", "Smith", None),
-    ("Jr", "El", "Smith", None),
-    ("Jr", "Om", "Smith", None),
-    ("Jr", "Abd", "Smith", None),
-    ("Jr", "An", "Smith", None),
-    ("Jr.", "MD", "Smith", None),
-    ("Jr.", "Dr.", "Smith", None),
-    ("Jr.", "Dr. PhD", "Smith", None),
-    ("Jr", "de", "Souza", None),
-    ("Jr", "Da", "Silva", None),
-    ("Jr", "dos", "Santos", None),
-    ("Jr.", "Edward W. Henrietta", "Mallow", None),
-    ("Jr.", "J. H. Mason", "Knox", None),
-    ("Jr.", "Ph.D", "Douglas Goldsmith", None),
-    ("Jr", "Taro", "Sato", None),
+# Sources 0.7.4 must resolve exactly as 0.7.3 did (full output pinned from 0.7.3): leading Jr before a middle field that
+# is not a Western given name (Taiwanese syllables, groups, titles, credentials, abbreviations, corpus-ambiguous words
+# like Henry), titles in the first field, and all-caps short credential words that can be initials.
+CONTROLS_AS_073 = [
+    (("Jr", None, "Eduardo Mortani Barbosa", None), ("Jr", "", "Eduardo Mortani Barbosa", None)),
+    (("Jr", None, "Massyn", None), ("Jr", "", "Massyn", None)),
+    (("JR", None, "Puddefoot", None), ("JR", "", "Puddefoot", None)),
+    (("JR", "Henry", "Puddefoot", None), ("JR", "Henry", "Puddefoot", None)),
+    (("Junior", "Cesar", "Avanzi", None), ("Junior", "Cesar", "Avanzi", None)),
+    (("Junior", None, "Borella", None), ("Junior", "", "Borella", None)),
+    (("Sr.", "Mary", "Smith", None), ("Sr.", "Mary", "Smith", None)),
+    (("Jr", "Yu", "Lin", None), ("Jr", "Yu", "Lin", None)),
+    (("Jr", "Ming", "Miao", None), ("Jr", "Ming", "Miao", None)),
+    (("Jr", "ARISE", "Consortium", None), ("Jr", "ARISE", "Consortium", None)),
+    (("Jr", "William H.", "Warren", "III"), ("Jr", "William H.", "Warren", "III")),
+    (("Jr", "Yi", "Hsieh", None), ("Jr", "Yi", "Hsieh", None)),
+    (("Jr", "Chun Hsien", "Tseng", None), ("Jr", "Chun Hsien", "Tseng", None)),
+    (("Jr", "Yu", "Tsai", None), ("Jr", "Yu", "Tsai", None)),
+    (("Jr", "Li", "Tsai", None), ("Jr", "Li", "Tsai", None)),
+    (("Jr", "Hu", "Tsai", None), ("Jr", "Hu", "Tsai", None)),
+    (("Jr", "Wu", "Tsai", None), ("Jr", "Wu", "Tsai", None)),
+    (("Jr", "Ming-Hsien", "Lin", None), ("Jr", "Ming-Hsien", "Lin", None)),
+    (("Jr", "Wei", "Yeh", None), ("Jr", "Wei", "Yeh", None)),
+    (("Jr", "Hong", "Hsiung", None), ("Jr", "Hong", "Hsiung", None)),
+    (("Jr", "Robert", "Kuo", None), ("Jr", "Robert", "Kuo", None)),
+    (("Jr", "Jh", "Abel", None), ("Jr", "J. H.", "Abel", None)),
+    (("Jr", "Jf", "Rose", None), ("Jr", "J. F.", "Rose", None)),
+    (("Jr.", "Al", "Smith", None), ("Jr.", "", "Al Smith", None)),
+    (("Jr", "El", "Smith", None), ("Jr", "", "El Smith", None)),
+    (("Jr", "Om", "Smith", None), ("Jr", "Om", "Smith", None)),
+    (("Jr", "Abd", "Smith", None), ("Jr", "Abd", "Smith", None)),
+    (("Jr", "An", "Smith", None), ("Jr", "An", "Smith", None)),
+    (("Jr.", "MD", "Smith", None), ("Jr.", "MD", "Smith", None)),
+    (("Jr.", "Dr.", "Smith", None), ("Jr.", "Dr.", "Smith", None)),
+    (("Jr.", "Dr. PhD", "Smith", None), ("Jr.", "Dr. Phd", "Smith", None)),
+    (("Jr", "de", "Souza", None), ("Jr", "", "de Souza", None)),
+    (("Jr", "Da", "Silva", None), ("Jr", "", "Da Silva", None)),
+    (("Jr", "dos", "Santos", None), ("Jr", "", "dos Santos", None)),
+    (("Jr.", "Edward W. Henrietta", "Mallow", None), ("Jr.", "Edward W. Henrietta", "Mallow", None)),
+    (("Jr.", "J. H. Mason", "Knox", None), ("Jr.", "J. H.", "Mason Knox", None)),
+    (("Jr.", "Ph.D", "Douglas Goldsmith", None), ("Jr.", "", "Douglas Goldsmith", None)),
+    (("Jr", "Taro", "Sato", None), ("Jr", "Taro", "Sato", None)),
+    (("Jr", "Jiun", "Chern", None), ("Jr", "Jiun", "Chern", None)),
+    (("Jr", "Chyi", "Twu", None), ("Jr", "Chyi", "Twu", None)),
+    (("Jr", "Yuh", "Chiou", None), ("Jr", "Yuh", "Chiou", None)),
+    (("Jr", "Shiun", "Luh", None), ("Jr", "Shiun", "Luh", None)),
+    (("Jr", "Huei", "Lin", None), ("Jr", "Huei", "Lin", None)),
+    (("Jr", "Tze", "Chern", None), ("Jr", "Tze", "Chern", None)),
+    (("Jr.", "Aihara", "Tomoyasu", None), ("Jr.", "Aihara", "Tomoyasu", None)),
+    (("Jr", "Research", "Group", None), ("Jr", "Research", "Group", None)),
+    (("Jr", "Study", "Investigators", None), ("Jr", "Study", "Investigators", None)),
+    (("Jr", "Sgt", "Pepper", None), ("Jr", "Sgt", "Pepper", None)),
+    (("Jr", "Lt John", "Smith", None), ("Jr", "Lt John", "Smith", None)),
+    (("Jr", "Fr John", "Smith", None), ("Jr", "Fr John", "Smith", None)),
+    (("Jr", "St John", "Smith", None), ("Jr", "", "St John Smith", None)),
+    (("Jr", "Sister Mary", "Smith", None), ("Jr", "Sister Mary", "Smith", None)),
+    (("Sgt", None, "Pepper", None), ("Sgt", "", "Pepper", None)),
+    (("Lt", "John", "Smith", None), ("Lt", "John", "Smith", None)),
+    (("Fr", "John", "Smith", None), ("Fr", "John", "Smith", None)),
+    (("St", "John", "Smith", None), ("St", "John", "Smith", None)),
+    (("Sister", "Mary", "Smith", None), ("Sister", "Mary", "Smith", None)),
+    (("Jr", "Chs", "Smith", None), ("Jr", "Chs", "Smith", None)),
+    (("Chs W.", None, "Eliot", None), ("Chs", "W.", "Eliot", None)),
+    (("Jr", "Sch", "Smith", None), ("Jr", "Sch", "Smith", None)),
+    (("Jr", "Thr", "Smith", None), ("Jr", "Thr", "Smith", None)),
+    (("Jr", "Thd", "Smith", None), ("Jr", "Thd", "Smith", None)),
+    (("Jr", "Jmw", "Rose", None), ("Jr", "Jmw", "Rose", None)),
+    (("Jr", ". William H.", "Warren", None), ("Jr", "William H.", "Warren", None)),
+    (("Jr.", "Henry E.", "Kyburg", None), ("Jr.", "Henry E.", "Kyburg", None)),
+    (("John", "RPN", "Smith", None), ("John", "R. P. N.", "Smith", None)),
+    (("A.", "DVM", "Prasad", None), ("A.", "Dvm", "Prasad", None)),
+    (("John", "ARRT", "Smith", None), ("John", "Arrt", "Smith", None)),
+    (("John", "BCPS", "Smith", None), ("John", "Bcps", "Smith", None)),
+    (("John", "MMSC", "Smith", None), ("John", "Mmsc", "Smith", None)),
+    (("John", "PSTAT", "Smith", None), ("John", "Pstat", "Smith", None)),
+    (("John", "DMSCI", "Smith", None), ("John", "Dmsci", "Smith", None)),
+    (("BCPS", "Élisabeth Martin", "PhD", None), ("Bcps", "Élisabeth", "Martin", None)),
+    (("Margaret", "R. DVM", "Slater", None), ("Margaret", "R.", "Dvm Slater", None)),
+    (("Kenneth", "E. DVM PhD", "Nusbaum", None), ("Kenneth", "E. Dvm Phd", "Nusbaum", None)),
 ]
+
+
+def _resolve_all(predictor: Predictor, authors: list[tuple]) -> tuple:
+    sources = [SourceAuthorFields(first_name=f, middle_names=m, last_name=last, suffix=s) for f, m, last, s in authors]
+    author = predictor.predict_batch([Instance(pp_authors=sources)])[0].authors[0]
+    return author.first_name, author.middle_names, author.last_name, author.suffix
 
 
 def _resolve(predictor: Predictor, fields: tuple) -> tuple:
-    first, middle, last, suffix = fields
-    source = SourceAuthorFields(first_name=first, middle_names=middle, last_name=last, suffix=suffix)
-    author = predictor.predict_batch([Instance(pp_authors=[source])])[0].authors[0]
-    return author.first_name, author.middle_names, author.last_name, author.suffix
+    return _resolve_all(predictor, [fields])
 
 
 @pytest.mark.parametrize(("source", "expected"), LEADING_JR_CASES)
@@ -73,21 +116,39 @@ def test_leading_jr_before_rotated_given_name_moves_to_suffix(predictor: Predict
     assert _resolve(predictor, source) == expected
 
 
-@pytest.mark.parametrize("source", LEADING_JR_CONTROLS)
-def test_leading_jr_left_when_ambiguous(predictor: Predictor, source: tuple) -> None:
-    first, _, _, _ = source
-    resolved = _resolve(predictor, source)
-    assert resolved[0] == first
-    assert resolved[3] != first
+@pytest.mark.parametrize(("source", "expected"), CONTROLS_AS_073)
+def test_controls_resolve_as_073(predictor: Predictor, source: tuple, expected: tuple) -> None:
+    assert _resolve(predictor, source) == expected
 
 
 @pytest.mark.parametrize(
-    ("first", "middle", "last", "suffix"),
-    [("Jr", "Abd", "Smith", None), ("Jr", "Jmw", "Rose", None), ("Jr.", "Al", "Smith", None), ("Jr", "Yi", "Hsieh", None)],
+    ("first", "middle", "last"),
+    [
+        ("Jr", "Jiun", "Chern"),
+        ("Jr", "Chyi", "Twu"),
+        ("Jr", "Yuh", "Chiou"),
+        ("Jr", "Shiun", "Luh"),
+        ("Jr", "Tze", "Chern"),
+        ("Jr", "Research", "Group"),
+        ("Jr", "Study", "Investigators"),
+        ("Jr", "Sgt", "Pepper"),
+        ("Jr", "Lt John", "Smith"),
+        ("Jr", "Sister Mary", "Smith"),
+        ("Jr", "Chs", "Smith"),
+        ("Jr", "Sch", "Smith"),
+        ("Jr", "Thr", "Smith"),
+        ("Jr", "Thd", "Smith"),
+        ("Jr", "Jmw", "Rose"),
+        ("Jr", "Abd", "Smith"),
+        ("Jr.", "Al", "Smith"),
+        ("Jr", "Yi", "Hsieh"),
+        ("Jr", "Huei", "Lin"),
+        ("Jr.", "Henry E.", "Kyburg"),
+        ("Jr", ". William H.", "Warren"),
+    ],
 )
-def test_move_leading_suffix_guards(first: str, middle: str, last: str, suffix: str | None) -> None:
-    expected = ("J.", "M. W.", "Rose Jr") if middle == "Jmw" else None
-    assert move_leading_suffix(first, middle, last, suffix) == expected
+def test_move_leading_suffix_needs_a_western_given_name(first: str, middle: str, last: str) -> None:
+    assert move_leading_suffix(first, middle, last, None) is None
 
 
 def test_leading_jr_peer_rule_takes_precedence(predictor: Predictor) -> None:
@@ -100,12 +161,39 @@ def test_leading_jr_peer_rule_takes_precedence(predictor: Predictor) -> None:
     assert (with_peer.first_name, with_peer.suffix) == (alone.first_name, alone.suffix) == ("John", "Jr.")
 
 
-@pytest.mark.parametrize("token", ["PStat", "FRCSSN", "ARRT", "DMSci", "FJSIM", "DVM", "Dvm", "MMSc", "BCPS"])
+FOCAL = ("Jr.", "James A.", "Schultz", None)
+AS_073 = ("Jr.", "James A.", "Schultz", None)
+
+
+@pytest.mark.parametrize(
+    ("peers", "expected"),
+    [
+        # two exact peers: the peer rule abstains, and so does the move (0.7.3 output)
+        ([("James", "A.", "Schultz", None), ("James", "A.", "Schultz", None)], AS_073),
+        # an initials-only peer with the same surname: left as written (0.7.3 output)
+        ([("J.", None, "Schultz", None)], AS_073),
+        ([("J. A.", None, "Schultz", None)], AS_073),
+        # peers that only match after their own repair (credential in surname or given field): the raw-field guard and
+        # the repaired-field peer rule agree, as 0.7.3
+        ([("James", "A.", "Schultz MD", None)], AS_073),
+        ([("James MD", "A.", "Schultz", None)], AS_073),
+        # an unrelated coauthor does not stop the move
+        ([("Mary", None, "Jones", None)], ("James", "A.", "Schultz", "Jr.")),
+    ],
+)
+def test_leading_jr_with_other_authors(predictor: Predictor, peers: list[tuple], expected: tuple) -> None:
+    assert _resolve_all(predictor, [FOCAL, *peers]) == expected
+
+
+@pytest.mark.parametrize("token", ["PStat", "FRCSSN", "DMSci", "FJSIM", "MMSc", "BSOptom", "Facog"])
 def test_added_credential_words(token: str) -> None:
     assert is_credential_token(token)
 
 
-@pytest.mark.parametrize("token", ["Faan", "FAAN", "Faha", "MSN", "MSW", "Hons", "Fiss", "Fache", "D.V.M."])
+@pytest.mark.parametrize(
+    "token",
+    ["Faan", "FAAN", "Faha", "MSN", "MSW", "Hons", "Fiss", "Fache", "D.V.M.", "DVM", "RPN", "ARRT", "BCPS", "MMSC", "PSTAT"],
+)
 def test_name_or_initials_words_are_not_credentials(token: str) -> None:
     assert not is_credential_token(token)
 
@@ -113,9 +201,9 @@ def test_name_or_initials_words_are_not_credentials(token: str) -> None:
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
-        (("BCPS", "Élisabeth Martin", "PhD", None), ("Élisabeth", "", "Martin", None)),
         (("Keith", "PStat", "Lohse", None), ("Keith", "", "Lohse", None)),
-        (("Margaret", "R. DVM", "Slater", None), ("Margaret", "R.", "Slater", None)),
+        (("MMSc", "John L.", "Melvin", None), ("John", "L.", "Melvin", None)),
+        (("Jane", "FRCSSN", "Doe", None), ("Jane", "", "Doe", None)),
     ],
 )
 def test_added_credential_words_are_dropped(predictor: Predictor, source: tuple, expected: tuple) -> None:
