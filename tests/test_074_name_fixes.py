@@ -345,3 +345,87 @@ def test_move_first_field_suffix_fields() -> None:
     assert move_first_field_suffix("Robert E., Jr.", None, "Benner", None) == ("Robert E.", None, "Benner Jr.")
     assert move_first_field_suffix("Robert E., Jr.", "A.", "Benner", None) is None
     assert move_first_field_suffix("Robert E., Jr.", None, "Benner", "III") is None
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (("Jr.", None, "A. W. Castleman", None), ("A.", "W.", "Castleman", "Jr.")),
+        (("Jr.", None, "William F. Buckley", None), ("William", "F.", "Buckley", "Jr.")),
+        (("Jr", None, "Robert E. Smith", None), ("Robert", "E.", "Smith", "Jr")),
+        (("Jr", None, "Thomas Smith", None), ("Thomas", "", "Smith", "Jr")),
+        (("Jr.", "Philip", "Lord", None), ("Philip", "", "Lord", "Jr.")),
+        (("Jr", None, "Philip Lord", None), ("Philip", "", "Lord", "Jr")),
+    ],
+)
+def test_leading_jr_before_full_name_in_surname_field_moves_to_suffix(
+    predictor: Predictor,
+    source: tuple,
+    expected: tuple,
+) -> None:
+    assert _resolve(predictor, source) == expected
+
+
+def test_moved_leading_jr_is_undone_on_passthrough(predictor: Predictor) -> None:
+    assert move_leading_suffix("Jr", None, "Thomas Editorial", None) == ("Thomas", None, "Editorial Jr")
+    author = predictor.predict_batch([Instance(pp_authors=[SourceAuthorFields(first_name="Jr", last_name="Thomas Editorial")])])
+    resolved = author[0].authors[0]
+    assert resolved.resolution_reason is ResolutionReason.NON_PERSON_SOURCE_PASSTHROUGH
+    assert (resolved.first_name, resolved.middle_names, resolved.last_name, resolved.suffix) == (
+        "Jr",
+        "",
+        "Thomas Editorial",
+        None,
+    )
+
+
+def test_leading_jr_after_another_author_moves(predictor: Predictor) -> None:
+    # The Jr is read as this author's own: in the corpus such rows mostly omit the Jr elsewhere rather than give it to
+    # the author before.
+    sources = [
+        SourceAuthorFields(first_name="John", middle_names="A.", last_name="Doe"),
+        SourceAuthorFields(first_name="Jr", last_name="Thomas Smith"),
+    ]
+    first, second = predictor.predict_batch([Instance(pp_authors=sources)])[0].authors
+    assert (first.first_name, first.middle_names, first.last_name, first.suffix) == ("John", "A.", "Doe", None)
+    assert (second.first_name, second.middle_names, second.last_name, second.suffix) == ("Thomas", "", "Smith", "Jr")
+
+
+# 0.7.3 output: no given name, a word that is not a given name (Mortani, Morgan, Grant after an initial), an East Asian
+# surname or given name, a group, a title, capitals.
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (("Jr", None, "Angus S. King", None), ("Jr", "Angus S.", "King", None)),
+        (("Jr", None, "Robert Lin", None), ("Jr", "", "Robert Lin", None)),
+        (("Jr", None, "Wei Tsai", None), ("Jr", "", "Wei Tsai", None)),
+        (("Jr", None, "Jiun Chern", None), ("Jr", "", "Jiun Chern", None)),
+        (("Jr", None, "Juan Cruz", None), ("Jr", "", "Juan Cruz", None)),
+        (("Jr", None, "Morgan Smith", None), ("Jr", "", "Morgan Smith", None)),
+        (("Jr", None, "J. Grant Swank", None), ("Jr", "J.", "Grant Swank", None)),
+        (("Jr", None, "John Van Dyke", None), ("Jr", "", "John Van Dyke", None)),
+        (("Jr", None, "John Group", None), ("Jr", "", "John Group", None)),
+        (("Jr", "John", "Group", None), ("Jr", "John", "Group", None)),
+        (("Jr", None, "Research Group", None), ("Jr", "", "Research Group", None)),
+        (("Jr", None, "Japan L. G. Valerio", None), ("Jr", "Japan L. G.", "Valerio", None)),
+        (("Jr", None, "Berryhill HL", None), ("Jr", "", "Berryhill Hl", None)),
+        (("Jr", None, "ROBERT E. SMITH", None), ("Jr", "Robert E.", "Smith", None)),
+        (("Jr", None, "Dr. John Smith", None), ("Jr", "", "Dr. John Smith", None)),
+        (("Jr", None, "Al Smith", None), ("Jr", "", "Al Smith", None)),
+        (("Jr", None, "William B", None), ("Jr", "", "William B", None)),
+        (("Jr", "Jr", "Paul", None), ("Jr", "", "Paul", "Jr")),
+        (("Jr", "Jr", "Clayton", None), ("Jr", "", "Clayton", "Jr")),
+        (("Jr", None, "Thomas Hospital", None), ("Jr", "", "Thomas Hospital", None)),
+        (("Jr", None, "Douglas College", None), ("Jr", "", "Douglas College", None)),
+        (("Jr", None, "Austin Health", None), ("Jr", "", "Austin Health", None)),
+        (("Jr", None, "Clayton State", None), ("Jr", "", "Clayton State", None)),
+        (("Jr", "Austin", "Health", None), ("Jr", "Austin", "Health", None)),
+        (("Jr", None, "Thomas Times", None), ("Jr", "", "Thomas Times", None)),
+        (("Jr", None, "Thomas Sentinel", None), ("Jr", "", "Thomas Sentinel", None)),
+        (("Jr", None, "Robert E. Herald", None), ("Jr", "Robert E.", "Herald", None)),
+        (("Jr", None, "Thomas Quarterly", None), ("Jr", "", "Thomas Quarterly", None)),
+        (("Robert E., Jr.", None, "Research Group", None), ("Jr.", "Research Group", "Robert E.", None)),
+    ],
+)
+def test_leading_jr_full_name_controls_resolve_as_073(predictor: Predictor, source: tuple, expected: tuple) -> None:
+    assert _resolve(predictor, source) == expected

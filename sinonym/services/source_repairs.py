@@ -1050,7 +1050,7 @@ def move_first_field_suffix(first: str | None, middle: str | None, last: str | N
     given = first.strip().rsplit(",", 1)[0]
     if "," in given or not _leading_jr_given_tokens(given.split()):
         return None
-    if any(_western_given_word(word) for word in (last or "").split()):
+    if any(_western_given_word(word) for word in (last or "").split()) or _group_words(last):
         return None
     tokens = first.split()
     moved = move_middle_suffix(tokens[0].rstrip(","), " ".join(tokens[1:]), last, suffix)
@@ -1066,6 +1066,20 @@ _WADE_GILES_ONSETS = (("hs", "x"), ("tz", "z"), ("ts", "z"))
 _WADE_GILES_FINALS = (("ieh", "ie"), ("ueh", "ue"), ("ih", "i"), ("eh", "e"), ("uei", "ui"), ("ien", "ian"))
 _WADE_GILES_FINALS += (("iung", "iong"), ("ung", "ong"))
 _NOT_LEADING_JR_GIVEN_KEYS = CREDENTIAL_WORDS | SPELLED_CREDENTIAL_WORDS | _CREDENTIAL_KEYS | _TITLE_KEYS | _TITLE_WORDS
+_GROUP_WORDS = frozenset(
+    {"group", "team", "consortium", "committee", "investigators", "study", "collaboration", "network", "alliance"}
+    | {"foundation", "trust", "ltd", "llp", "llc", "plc", "labs", "inc", "corporation", "company"}
+    | {"hospital", "college", "university", "health", "state", "institute", "center", "centre", "school"}
+    | {"department", "laboratory", "laboratories", "society", "association", "clinic", "academy", "council"}
+    | {"agency", "ministry", "office", "board", "program", "programme", "project", "unit", "services", "medical", "students"}
+    | {"pharma", "pharmaceuticals", "industries", "sciences", "technologies", "systems", "corp"}
+    | {"times", "journal", "press", "news", "sentinel", "herald", "gazette", "tribune", "chronicle", "magazine"}
+    | {"daily", "review", "bulletin", "newsletter", "quarterly", "weekly", "digest"},
+)
+
+
+def _group_words(last: str | None) -> bool:
+    return any(word.casefold() in _GROUP_WORDS for word in _SURNAME_WORD_RE.findall(last or ""))
 
 
 def _wade_giles_syllable(word: str) -> bool:
@@ -1168,7 +1182,7 @@ def _leading_jr_given_tokens(tokens: list[str]) -> bool:
     return not _word_after_initial(tokens)
 
 
-def move_leading_suffix(first: str | None, middle: str | None, last: str | None, suffix: str | None):
+def move_leading_suffix(first: str | None, middle: str | None, last: str | None, suffix: str | None):  # noqa: PLR0911
     """``Jr.`` / ``James A.`` / ``Schultz`` -> ``("James", "A.", "Schultz Jr.")``: a source that rotated the name one
     field to the left (MAG) writes the suffix as the first field and the given name in the middle field.
 
@@ -1177,19 +1191,32 @@ def move_leading_suffix(first: str | None, middle: str | None, last: str | None,
     syllable is spelled Jr (``Jr`` / ``Jiun`` / ``Chern``), a group (``Jr`` / ``Research`` / ``Group``), a title or
     credential (``Jr`` / ``Sgt`` / ``Pepper``, ``Jr.`` / ``MD`` / ``Smith``), an abbreviation (``Chs``) or a lone
     undotted letter pair (``Al``, ``Jh``). Only title-case ``Jr`` and ``Jr.``: capital ``JR`` is mostly the initials
-    J. R., ``Junior`` is mostly a given name (Brazilian) and ``Sr.`` can be Sister. Not with an empty middle field (in
-    PDF extraction the Jr can belong to the author before), not when the source has a suffix or a suffix after the
-    surname, and not before an East Asian surname (``Jr`` / ``Huei`` / ``Lin``).
+    J. R., ``Junior`` is mostly a given name (Brazilian) and ``Sr.`` can be Sister. With an empty middle field the whole
+    name can be in the surname field (``Jr`` / - / ``Robert E. Smith``, a source that read "King, Jr." as "Last, First"):
+    then its last word is the surname and every word before it must pass the same check; a surname field without a
+    given name stays (``Jr`` / - / ``Berlin``, in PDF extraction the Jr can belong to the author before). Not when the
+    source has a suffix or a suffix after the surname, and not before an East Asian surname (``Jr`` / ``Huei`` / ``Lin``).
     """
     if (first or "").strip() not in _LEADING_SUFFIXES or any(ch.isalnum() for ch in suffix or ""):
         return None
     tokens = (middle or "").split()
     surname = (last or "").strip()
+    if not tokens:
+        words = surname.split()
+        if (
+            len(words) < 2  # noqa: PLR2004
+            or _surname_before_suffix(surname) != surname
+            or not all(_initials_token(word) or _western_given_word(word) for word in words[:-1])
+        ):
+            return None
+        tokens, surname = words[:-1], words[-1]
     if not _leading_jr_given_tokens(tokens):
         return None
     if not _plain_surname(surname) or _surname_before_suffix(surname) != surname:
         return None
     if _east_asian_surname(surname) or _east_asian_like(surname.split()[-1]):
+        return None
+    if _group_words(last):
         return None
     return tokens[0], " ".join(tokens[1:]) or None, f"{surname} {first.strip()}"
 

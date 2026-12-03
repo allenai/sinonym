@@ -172,16 +172,17 @@ def _is_source_passthrough(author: ResolvedAuthorFields) -> bool:
 
 
 def _unmoved_suffix(author: ResolvedAuthorFields, source: SourceAuthorFields) -> ResolvedAuthorFields:
-    """A source passthrough (a non-person, an abstained name) is not parsed, so a suffix ``_move_middle_suffix`` or
-    ``_move_first_field_suffix`` wrote after the surname would stay in the surname field (``ARISE`` / ``III`` /
-    ``Consortium``): the move is undone."""
-    first_field = _move_first_field_suffix(source.first_name, source.middle_names, source.last_name, source.suffix)
-    if not _is_source_passthrough(author) or not ((source.middle_names or "").strip() or first_field):
+    """A source passthrough (a non-person, an abstained name) is not parsed, so a suffix ``_move_middle_suffix``,
+    ``_move_first_field_suffix`` or ``_move_leading_suffix`` wrote after the surname would stay in the surname field
+    (``ARISE`` / ``III`` / ``Consortium``): the move is undone."""
+    if not _is_source_passthrough(author):
         return author
     moved, unmoved = _repaired_source(source)[0], _repaired_source(source, move_suffix=False)[0]
     if moved.last_name == unmoved.last_name or author.last_name != moved.last_name:
         return author
     given = {"first_name": unmoved.first_name or "", "middle_names": unmoved.middle_names or ""}
+    if moved.suffix != unmoved.suffix:
+        given["suffix"] = unmoved.suffix
     return author.copy(update={**given, "last_name": unmoved.last_name})
 
 
