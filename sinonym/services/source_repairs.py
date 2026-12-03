@@ -191,13 +191,13 @@ CREDENTIAL_WORDS = frozenset(
 SPELLED_CREDENTIAL_WORDS = frozenset(
     {
         *("msc", "bsc", "dsc", "scd", "mph", "llm", "llb", "edd", "meng", "beng"),
-        *("arrt", "bcps", "dmsci", "dvm", "mmsc", "pstat", "rpn"),
+        *("dmsci", "mmsc", "pstat"),
     },
 )
 # Credential words added to the two lists above after the given-field rules were tuned. When the first and middle
 # fields hold nothing else, strip_credentials reads them as name words, as it did before they were listed.
 _LATE_CREDENTIAL_WORDS = frozenset(
-    {"bsoptom", "facog", "fismrm", "fjsim", "frcssn", "arrt", "bcps", "dmsci", "dvm", "mmsc", "pstat", "rpn"},
+    {"bsoptom", "facog", "fismrm", "fjsim", "frcssn", "dmsci", "mmsc", "pstat"},
 )
 _CREDENTIAL_PUNCTUATION_RE = re.compile(r"[.,;:()]")
 _LETTER_INITIALS_RE = re.compile(r"(?:[^\W\d_]\.)+[^\W\d_]?\.?,?")
@@ -1082,7 +1082,7 @@ _WESTERN_GIVEN_NAMES = frozenset(
         *("melvin", "nathan", "noel", "norman", "oliver", "percy", "ponciano", "ramiro", "raymond", "roderick"),
         *("roy", "rudolph", "salvador", "sheldon", "simeon", "stanley", "stephan", "sylvester", "terry", "thaddeus"),
         *("thomas", "vernon", "vicente", "vincent", "walter", "wendell", "wesley", "wilbert", "wilbur", "willard"),
-        *("willie"),
+        "willie",
     },
 )
 
@@ -1101,6 +1101,19 @@ def _western_given_word(token: str) -> bool:
     )
 
 
+# Gwoyeu Romatzyh tone spellings (Shyh, Tzyy, Pyng, Woei, Ruey, Jiunn) and Korean syllables (Jae, Kae, Joon, Eun) that
+# the syllable tables miss.
+_GR_KOREAN_SHAPE_RE = re.compile(r"yy|yh$|[^aeiouy]yng$|oei|uey$|iunn$|ae$|^eu[in]?$|oon?g?$", re.IGNORECASE)
+
+
+def _east_asian_given(token: str) -> bool:
+    """A word that reads as a romanized East Asian given name, unless it is a listed common Western given name."""
+    parts = [part for part in _WORD_PART_RE.split(token) if len(part) > 1]
+    if parts and all(part.casefold() in _WESTERN_GIVEN_NAMES for part in parts):
+        return False
+    return _east_asian_like(token) or any(_GR_KOREAN_SHAPE_RE.search(part) for part in parts)
+
+
 def _word_after_initial(tokens: list[str]) -> bool:
     """A given-name word after an initial (``Edward W. Henrietta``, ``J. H. Mason``) is mostly a place or a coauthor run
     into the field, which the parser would join to the surname."""
@@ -1117,7 +1130,7 @@ def _leading_jr_given_tokens(tokens: list[str]) -> bool:
     """The middle-field words of :func:`move_leading_suffix` are a given name and its initials: each word an initial,
     a given-name word (:func:`_western_given_word`) or, after the first, a surname particle (``Del``, ``Mac``)."""
     particles = _LAST_FIELD_PARTICLES | _REPEATED_PARTICLES | {"dela", "st", "mc"}
-    if not tokens or not (_initials_token(tokens[0]) or _western_given_word(tokens[0])):
+    if not tokens or not (_initials_token(tokens[0]) or (_western_given_word(tokens[0]) and not _east_asian_given(tokens[0]))):
         return False
     if not all(_initials_token(t) or _western_given_word(t) or t.rstrip(".").casefold() in particles for t in tokens[1:]):
         return False

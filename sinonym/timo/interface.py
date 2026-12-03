@@ -141,15 +141,20 @@ def _repaired_source(
     return author.copy(update={"first_name": first, "middle_names": middle or None}), author if rule == "credential" else None
 
 
+def _peer_surnames(peer: SourceAuthorFields) -> str:
+    return f"{peer.last_name or ''} {_repaired_source(peer)[0].last_name or ''}"
+
+
 def _leading_jr_with_peer(authors: list[SourceAuthorFields], index: int) -> bool:
-    """A leading Jr on a paper that lists another author with the same surname is left to the reviewed peer rule, which
-    reads it only with exactly one exact peer; with several or partial peers (``J. Schultz``) it stays as written."""
+    """A leading Jr on a paper that lists another author with the same surname (as written or after the peer's own
+    field repairs) is left to the reviewed peer rule, which reads it only with exactly one exact peer; with several or
+    partial peers (``J. Schultz``) it stays as written."""
     author = authors[index]
     if (author.first_name or "").strip() not in {"Jr", "Jr."}:
         return False
     words = _SURNAME_WORDS_RE.findall((author.last_name or "").casefold())
     if words and any(
-        other != index and words[-1] in _SURNAME_WORDS_RE.findall((peer.last_name or "").casefold())
+        other != index and words[-1] in _SURNAME_WORDS_RE.findall(_peer_surnames(peer).casefold())
         for other, peer in enumerate(authors)
     ):
         return True
