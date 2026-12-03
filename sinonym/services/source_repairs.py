@@ -1214,6 +1214,28 @@ def _leading_jr_given_tokens(tokens: list[str], *, broad: bool = False) -> bool:
     return not _word_after_initial(tokens)
 
 
+_JOINED_INITIAL_PAIR_RE = re.compile(r"[B-DF-HJ-NP-TV-XZ][b-df-hj-np-tv-xz]")
+
+
+def _spelled_lone_initials(tokens: list[str]) -> list[str]:
+    """A middle field of one undotted capital (``J``) or two joined consonant initials spelled as 0.7.3 spells them in
+    the middle field (``Jw`` -> ``J. W.``). Not abbreviations and digraphs (``Wm``, ``Ch``, ``Md``, ``Pt``), ``Jd``
+    (also the J.D. degree), ``Sp``, vowel pairs (``Al``, ``Ja``) or three letters (``Chs``, ``Thd``)."""
+    if len(tokens) != 1:
+        return tokens
+    token = tokens[0]
+    if len(token) == 1 and token.isupper() and token.isalpha():
+        return [f"{token}."]
+    key = token.casefold()
+    if (
+        _JOINED_INITIAL_PAIR_RE.fullmatch(token)
+        and token not in _MIXED_CASE_ABBREVIATIONS
+        and key not in _NOT_MIDDLE_INITIALS | {"jd", "sp"}
+    ):
+        return [f"{token[0]}.", f"{token[1].upper()}."]
+    return tokens
+
+
 def move_leading_suffix(  # noqa: PLR0911
     first: str | None,
     middle: str | None,
@@ -1229,18 +1251,19 @@ def move_leading_suffix(  # noqa: PLR0911
     given name (:func:`_leading_jr_given_tokens`). Anything else stays as written: a Taiwanese given name whose first
     syllable is spelled Jr (``Jr`` / ``Jiun`` / ``Chern``), a group (``Jr`` / ``Research`` / ``Group``), a title or
     credential (``Jr`` / ``Sgt`` / ``Pepper``, ``Jr.`` / ``MD`` / ``Smith``), an abbreviation (``Chs``) or a lone
-    undotted letter pair (``Al``, ``Jh``). Only title-case ``Jr`` and ``Jr.``: capital ``JR`` is mostly the initials
-    J. R., ``Junior`` is mostly a given name (Brazilian) and ``Sr.`` can be Sister. With an empty middle field the whole
-    name can be in the surname field (``Jr`` / - / ``Robert E. Smith``, a source that read "King, Jr." as "Last, First"):
-    then its last word is the surname and every word before it must pass the same check; a surname field without a
-    given name stays (``Jr`` / - / ``Berlin``, in PDF extraction the Jr can belong to the author before). Not when the
-    source has a suffix or a suffix after the surname, and not before an East Asian surname (``Jr`` / ``Huei`` / ``Lin``).
-    ``broad`` also reads registry given names in the middle field (:func:`_possible_given_word`); the caller sets it only
-    where 0.7.3 already reads the middle-field words as a given name, so that only the Jr moves.
+    undotted vowel pair (``Al``, ``Ja``); a lone capital or consonant pair is spelled as initials (``J``, ``Jw``). Only
+    title-case ``Jr`` and ``Jr.``: capital ``JR`` is mostly the initials J. R., ``Junior`` is mostly a given name
+    (Brazilian) and ``Sr.`` can be Sister. With an empty middle field the whole name can be in the surname field (``Jr``
+    / - / ``Robert E. Smith``, a source that read "Smith, Jr." as "Last, First"): then its last word is the surname and
+    every word before it must pass the same check; a surname field without a given name stays (``Jr`` / - / ``Berlin``,
+    in PDF extraction the Jr can belong to the author before). Not when the source has a suffix or a suffix after the
+    surname, and not before an East Asian surname (``Jr`` / ``Huei`` / ``Lin``). ``broad`` also reads registry given
+    names in the middle field (:func:`_possible_given_word`); the caller sets it only where 0.7.3 already reads the
+    middle-field words as a given name, so that only the Jr moves.
     """
     if (first or "").strip() not in _LEADING_SUFFIXES or any(ch.isalnum() for ch in suffix or ""):
         return None
-    tokens = (middle or "").split()
+    tokens = _spelled_lone_initials((middle or "").split())
     surname = (last or "").strip()
     if not tokens:
         words = surname.split()

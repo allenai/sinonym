@@ -54,8 +54,6 @@ CONTROLS_AS_073 = [
     (("Jr", "Wei", "Yeh", None), ("Jr", "Wei", "Yeh", None)),
     (("Jr", "Hong", "Hsiung", None), ("Jr", "Hong", "Hsiung", None)),
     (("Jr", "Robert", "Kuo", None), ("Jr", "Robert", "Kuo", None)),
-    (("Jr", "Jh", "Abel", None), ("Jr", "J. H.", "Abel", None)),
-    (("Jr", "Jf", "Rose", None), ("Jr", "J. F.", "Rose", None)),
     (("Jr.", "Al", "Smith", None), ("Jr.", "", "Al Smith", None)),
     (("Jr", "El", "Smith", None), ("Jr", "", "El Smith", None)),
     (("Jr", "Om", "Smith", None), ("Jr", "Om", "Smith", None)),
@@ -531,3 +529,51 @@ def test_registry_given_names_file_holds_only_words() -> None:
     assert not (pinyin | places | {"akiko", "hiroshi", "fnu", "mst", "mhd", "mohd", "ddd", "dean"}) & set(words)
     assert not {"daily", "journal", "jyoti", "jyothi", "jyotsna", "jyrki"} & set(words)
     assert not [word for word in words[:-1] if token_role(word.capitalize()) == "surname"]
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (("Jr", "J", "Widimský", None), ("J.", "", "Widimský", "Jr")),
+        (("Jr", "Jw", "Clark", None), ("J.", "W.", "Clark", "Jr")),
+        (("Jr.", "Jw", "Putney", None), ("J.", "W.", "Putney", "Jr.")),
+        (("Jr", "Jh", "Abel", None), ("J.", "H.", "Abel", "Jr")),
+        (("Jr", "Jf", "Rose", None), ("J.", "F.", "Rose", "Jr")),
+    ],
+)
+def test_leading_jr_before_lone_or_joined_initials_moves_to_suffix(
+    predictor: Predictor,
+    source: tuple,
+    expected: tuple,
+) -> None:
+    assert _resolve(predictor, source) == expected
+
+
+# 0.7.3 output: vowel pairs, abbreviations and digraphs, Jd, three letters, capitals, an East Asian surname, an initial in
+# the surname field.
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (("Jr", "Ja", "Collins", None), ("Jr", "Ja", "Collins", None)),
+        (("Jr", "Al", "Smith", None), ("Jr", "", "Al Smith", None)),
+        (("Jr", "Yh", "Smith", None), ("Jr", "Yh", "Smith", None)),
+        (("Jr", "Jd", "Smith", None), ("Jr", "Jd", "Smith", None)),
+        (("Jr", "Sp", "Smith", None), ("Jr", "S. P.", "Smith", None)),
+        (("Jr", "Wm", "Banks", None), ("Jr", "Wm", "Banks", None)),
+        (("Jr", "Md", "Smith", None), ("Jr", "Md", "Smith", None)),
+        (("Jr", "Ch", "Smith", None), ("Jr", "Ch", "Smith", None)),
+        (("Jr", "Kh", "Smith", None), ("Jr", "Kh", "Smith", None)),
+        (("Jr", "Ng", "Smith", None), ("Jr", "Ng", "Smith", None)),
+        (("Jr", "Pt", "Smith", None), ("Jr", "Pt", "Smith", None)),
+        (("Jr", "Chs", "Smith", None), ("Jr", "Chs", "Smith", None)),
+        (("Jr", "Sch", "Smith", None), ("Jr", "Sch", "Smith", None)),
+        (("Jr", "Thr", "Smith", None), ("Jr", "Thr", "Smith", None)),
+        (("Jr", "Thd", "Smith", None), ("Jr", "Thd", "Smith", None)),
+        (("Jr", "JW", "Clark", None), ("Jr", "J. W.", "Clark", None)),
+        (("Jr", "Jh", "Lin", None), ("Jr", "J. H.", "Lin", None)),
+        (("Jr", "J", "Lin", None), ("Jr", "J.", "Lin", None)),
+        (("Jr", None, "J Smith", None), ("Jr", "J.", "Smith", None)),
+    ],
+)
+def test_leading_jr_initials_controls_resolve_as_073(predictor: Predictor, source: tuple, expected: tuple) -> None:
+    assert _resolve(predictor, source) == expected
