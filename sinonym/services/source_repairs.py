@@ -1032,6 +1032,33 @@ def move_middle_suffix(first: str | None, middle: str | None, last: str | None, 
     return first, " ".join(before) or None, f"{surname} {_MIDDLE_SUFFIXES[word]}"
 
 
+_FIRST_FIELD_SUFFIX_RE = re.compile(r".*[^\s,],\s*(?:Jr\.?|II|III|IV)")
+
+
+def move_first_field_suffix(first: str | None, middle: str | None, last: str | None, suffix: str | None):
+    """``Robert E., Jr.`` / - / ``Benner`` -> ``("Robert E.", None, "Benner Jr.")``: a suffix after a comma closing the
+    first field, with no middle field. Left there, the one comma reads as "Last, First" and the surname is lost.
+
+    The comma is required (``MA Jr`` is a credential and an initial) and ``Sr`` stays (also Sister). The words before the
+    comma must read as a given name and its initials (:func:`_leading_jr_given_tokens`) and no surname-field word as a
+    given name, else the source may be "Last, Jr." with the given name in the surname field (``Nelson, Jr.`` /
+    ``Ralph``, ``Ivanov, IV`` / ``Petar``, ``Yu, Jr.`` / ``Lin``, ``MD, Jr.`` / ``Smith``): those stay as written. The
+    other guards are those of :func:`move_middle_suffix`.
+    """
+    if not _empty(middle) or not _FIRST_FIELD_SUFFIX_RE.fullmatch((first or "").strip()):
+        return None
+    given = first.strip().rsplit(",", 1)[0]
+    if "," in given or not _leading_jr_given_tokens(given.split()):
+        return None
+    if any(_western_given_word(word) for word in (last or "").split()):
+        return None
+    tokens = first.split()
+    moved = move_middle_suffix(tokens[0].rstrip(","), " ".join(tokens[1:]), last, suffix)
+    if moved is None:
+        return None
+    return " ".join(part for part in moved[:2] if part), None, moved[2]
+
+
 _LEADING_SUFFIXES = frozenset({"Jr", "Jr."})
 _DOTTED_INITIALS_RE = re.compile(r"(?:[A-Z]\.){1,3}")
 _WORD_PART_RE = re.compile(r"[-'’.]")

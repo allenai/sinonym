@@ -26,6 +26,7 @@ from sinonym.services.person_name_normalization import reviewed_source_cleanup_p
 from sinonym.services.source_repairs import clean_source_fields as _clean_source_fields
 from sinonym.services.source_repairs import keep_capitals_surname as _keep_capitals_surname
 from sinonym.services.source_repairs import load_glued_initial_prefixes as _load_glued_initial_prefixes
+from sinonym.services.source_repairs import move_first_field_suffix as _move_first_field_suffix
 from sinonym.services.source_repairs import move_leading_suffix as _move_leading_suffix
 from sinonym.services.source_repairs import move_middle_suffix as _move_middle_suffix
 from sinonym.services.source_repairs import repair_source_fields as _repair_source_fields
@@ -123,8 +124,12 @@ def _repaired_source(
     if move_suffix:
         suffix = author.suffix if author.suffix and _clean_suffix_field(author.suffix) is not None else None
         moved = _move_middle_suffix(author.first_name, author.middle_names, author.last_name, suffix)
+        moved = moved or _move_first_field_suffix(author.first_name, author.middle_names, author.last_name, suffix)
     if moved is not None and not _reviewed_source(source):
-        author = author.copy(update={"middle_names": moved[1], "last_name": moved[2]})
+        suffix = None if (author.suffix or "").strip() in ("", ".") else author.suffix
+        author = author.copy(
+            update={"first_name": moved[0], "middle_names": moved[1], "last_name": moved[2], "suffix": suffix},
+        )
     leading = None
     if move_suffix and not peer_jr:
         leading = _move_leading_suffix(author.first_name, author.middle_names, author.last_name, author.suffix)
@@ -167,9 +172,11 @@ def _is_source_passthrough(author: ResolvedAuthorFields) -> bool:
 
 
 def _unmoved_suffix(author: ResolvedAuthorFields, source: SourceAuthorFields) -> ResolvedAuthorFields:
-    """A source passthrough (a non-person, an abstained name) is not parsed, so a suffix ``_move_middle_suffix``
-    wrote after the surname would stay in the surname field (``ARISE`` / ``III`` / ``Consortium``): the move is undone."""
-    if not _is_source_passthrough(author) or not (source.middle_names or "").strip():
+    """A source passthrough (a non-person, an abstained name) is not parsed, so a suffix ``_move_middle_suffix`` or
+    ``_move_first_field_suffix`` wrote after the surname would stay in the surname field (``ARISE`` / ``III`` /
+    ``Consortium``): the move is undone."""
+    first_field = _move_first_field_suffix(source.first_name, source.middle_names, source.last_name, source.suffix)
+    if not _is_source_passthrough(author) or not ((source.middle_names or "").strip() or first_field):
         return author
     moved, unmoved = _repaired_source(source)[0], _repaired_source(source, move_suffix=False)[0]
     if moved.last_name == unmoved.last_name or author.last_name != moved.last_name:
@@ -182,7 +189,8 @@ def _source_suffix(author: ResolvedAuthorFields, source: SourceAuthorFields) -> 
     """The suffix shown as the source wrote it; a source passthrough or a suppressed author keeps its suffix as is."""
     if author.resolution_action is _ResolutionAction.SUPPRESS or _is_source_passthrough(author):
         return author
-    moved = bool(source.suffix) and bool((source.middle_names or "").strip())
+    first_field = _move_first_field_suffix(source.first_name, source.middle_names, source.last_name, None)
+    moved = bool(source.suffix) and (bool((source.middle_names or "").strip()) or first_field is not None)
     last = _repaired_source(source)[0].last_name if moved else source.last_name
     fields = (source.first_name, source.middle_names, last, source.suffix)
     suffix = _display_suffix(fields, author.last_name, author.suffix)

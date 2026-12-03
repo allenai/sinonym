@@ -3,7 +3,7 @@
 import pytest
 
 from sinonym.coretypes.routing_resolution import ResolutionReason
-from sinonym.services.source_repairs import is_credential_token, move_leading_suffix
+from sinonym.services.source_repairs import is_credential_token, move_first_field_suffix, move_leading_suffix
 from sinonym.timo.interface import Instance, Predictor, SourceAuthorFields
 
 LEADING_JR_CASES = [
@@ -291,3 +291,57 @@ def test_name_words_like_credentials_are_kept(predictor: Predictor, source: tupl
     first, _, last, _ = source
     resolved = _resolve(predictor, source)
     assert (resolved[0], resolved[2]) == (first, last)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (("Robert E., Jr.", None, "Benner", None), ("Robert", "E.", "Benner", "Jr.")),
+        (("Robert E., Jr", None, "Benner", None), ("Robert", "E.", "Benner", "Jr")),
+        (("Robert, Jr.", None, "Benner", None), ("Robert", "", "Benner", "Jr.")),
+        (("Joseph L., IV", None, "Whiting", None), ("Joseph", "L.", "Whiting", "IV")),
+        (("Robert E., Jr.", None, "Benner", "."), ("Robert", "E.", "Benner", "Jr.")),
+        (("Robert E., Jr.", None, "Benner", "MD"), ("Robert", "E.", "Benner", "Jr.")),
+        (("Robert E., Jr.", None, "Benner", " "), ("Robert", "E.", "Benner", "Jr.")),
+        (("Robert", "E. Jr.", "Benner", "."), ("Robert", "E.", "Benner", "Jr.")),
+    ],
+)
+def test_comma_suffix_closing_the_first_field_moves_to_suffix(
+    predictor: Predictor,
+    source: tuple,
+    expected: tuple,
+) -> None:
+    assert _resolve(predictor, source) == expected
+
+
+# 0.7.3 output: no comma (credential and Jr), Sr (also Sister), capital JR, a given name in the surname field, a
+# middle field present, a surname, credential, suffix or East Asian word before the comma, a word after an initial.
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (("MA Jr", None, "Gimbrone", None), ("Jr", "", "Gimbrone", None)),
+        (("Nelson, Jr.", None, "Ralph", None), ("Jr.", "Ralph", "Nelson", None)),
+        (("Smith, Jr.", None, "John", None), ("Jr.", "John", "Smith", None)),
+        (("Ivanov, IV", None, "Petar", None), ("IV", "Petar", "Ivanov", None)),
+        (("Lee, IV", None, "Smith", None), ("IV", "Smith", "Lee", None)),
+        (("Smith, John, Jr.", None, "Xavier", None), ("Smith, John, Jr.", "", "Xavier", None)),
+        (("MD, Jr.", None, "Smith", None), ("Jr.", "Smith", "Md", None)),
+        (("Jr., III", None, "Smith", None), ("Jr., III", "", "Smith", None)),
+        (("Jr, Jr.", None, "Smith", None), ("Jr, Jr.", "", "Smith", None)),
+        (("Yu, Jr.", None, "Lin", None), ("Jr.", "Lin", "Yu", None)),
+        (("Walker S. Carlos, II", None, "Poston", None), ("II", "Poston", "Walker S. Carlos", None)),
+        (("Wythe L., IV", None, "Whiting", None), ("IV", "Whiting", "Wythe L.", None)),
+        (("Robert E. Jr.", None, "Benner", None), ("Robert", "E.", "Jr. Benner", None)),
+        (("Robert E., Sr.", None, "Benner", None), ("Sr.", "Benner", "Robert E.", None)),
+        (("Edward K., JR", None, "Smith", None), ("JR", "Smith", "Edward K.", None)),
+        (("Nelson, Jr.", None, "Ralph M.", None), ("Jr.", "Ralph M.", "Nelson", None)),
+    ],
+)
+def test_comma_suffix_controls_resolve_as_073(predictor: Predictor, source: tuple, expected: tuple) -> None:
+    assert _resolve(predictor, source) == expected
+
+
+def test_move_first_field_suffix_fields() -> None:
+    assert move_first_field_suffix("Robert E., Jr.", None, "Benner", None) == ("Robert E.", None, "Benner Jr.")
+    assert move_first_field_suffix("Robert E., Jr.", "A.", "Benner", None) is None
+    assert move_first_field_suffix("Robert E., Jr.", None, "Benner", "III") is None
