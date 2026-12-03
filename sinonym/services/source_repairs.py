@@ -1065,6 +1065,9 @@ _WORD_PART_RE = re.compile(r"[-'’.]")
 _WADE_GILES_ONSETS = (("hs", "x"), ("tz", "z"), ("ts", "z"))
 _WADE_GILES_FINALS = (("ieh", "ie"), ("ueh", "ue"), ("ih", "i"), ("eh", "e"), ("uei", "ui"), ("ien", "ian"))
 _WADE_GILES_FINALS += (("iung", "iong"), ("ung", "ong"))
+# Placeholders and abbreviations for a missing or Muslim given name (``FNU``, ``Mst``, ``Mohd``); ``Jy`` starts a
+# Taiwanese syllable (``Jyun``).
+_PLACEHOLDER_GIVEN_KEYS = frozenset({"fnu", "lnu", "nfn", "nln", "nmn", "mst", "mhd", "mohd"})
 _NOT_LEADING_JR_GIVEN_KEYS = CREDENTIAL_WORDS | SPELLED_CREDENTIAL_WORDS | _CREDENTIAL_KEYS | _TITLE_KEYS | _TITLE_WORDS
 _GROUP_WORDS = frozenset(
     {"group", "team", "consortium", "committee", "investigators", "study", "collaboration", "network", "alliance"}
@@ -1128,15 +1131,41 @@ _WESTERN_GIVEN_NAMES = frozenset(
 )
 
 
+@lru_cache(maxsize=1)
+def _registry_given_names() -> frozenset[str]:
+    """``leading_jr_given_names.txt.gz``: words a public researcher registry lists as a first given name at least 100
+    times (records whose given name equals the family name not counted), without East Asian, Japanese and Vietnamese
+    given names, Korean and Vietnamese surnames, places, ``Junior``, titles, credentials, particles, group words and
+    words the corpus role table (``token_role``) reads as a surname. The East Asian filtering applies to this list only:
+    the role table path of :func:`_given_word` is separate."""
+    return frozenset(gzip.decompress(read_bytes("leading_jr_given_names.txt.gz")).decode("utf-8").split())
+
+
 def _western_given_word(token: str) -> bool:
     """Every part of the word (``Jean-Paul``) is capitalized and one the corpus writes almost only as a given name
     (``token_role``) or a listed common given name. The corpus list holds a few Mandarin syllables (``Huei``, ``Tze``),
     which do not count."""
+    return _given_word(token, registry=False)
+
+
+def _possible_given_word(token: str) -> bool:
+    """:func:`_western_given_word` or a registry-list word the corpus does not read as a surname: it can be a given name
+    (Howard, Martin). Only for a middle-field word that 0.7.3 also reads as a given name, where only the Jr moves. The
+    list leaves out East Asian given names, but a pinyin or Japanese given name the role table accepts (``Akiko``) still
+    counts; such a name stops the move only before an East Asian surname."""
+    return _given_word(token, registry=True)
+
+
+def _given_word(token: str, *, registry: bool) -> bool:
     parts = _WORD_PART_RE.split(token)
     return all(
         part
         and part[0].isupper()
-        and (token_role(part) == "given" or part.casefold() in _WESTERN_GIVEN_NAMES)
+        and (
+            token_role(part) == "given"
+            or part.casefold() in _WESTERN_GIVEN_NAMES
+            or (registry and part.casefold() in _registry_given_names() and token_role(part) != "surname")
+        )
         and not _wade_giles_syllable(part)
         for part in parts
     )
@@ -1162,27 +1191,37 @@ def _word_after_initial(tokens: list[str]) -> bool:
     for token in tokens:
         if _initials_token(token):
             initial = True
-        elif initial and _western_given_word(token):
+        elif initial and _possible_given_word(token):
             return True
     return False
 
 
-def _leading_jr_given_tokens(tokens: list[str]) -> bool:
+def _leading_jr_given_tokens(tokens: list[str], *, broad: bool = False) -> bool:
     """The middle-field words of :func:`move_leading_suffix` are a given name and its initials: each word an initial,
-    a given-name word (:func:`_western_given_word`) or, after the first, a surname particle (``Del``, ``Mac``)."""
+    a given-name word (:func:`_western_given_word`, or with ``broad`` :func:`_possible_given_word`) or, after the first,
+    a surname particle (``Del``, ``Mac``)."""
+    given = _possible_given_word if broad else _western_given_word
     particles = _LAST_FIELD_PARTICLES | _REPEATED_PARTICLES | {"dela", "st", "mc"}
-    if not tokens or not (_initials_token(tokens[0]) or (_western_given_word(tokens[0]) and not _east_asian_given(tokens[0]))):
+    if not tokens or not (_initials_token(tokens[0]) or (given(tokens[0]) and not _east_asian_given(tokens[0]))):
         return False
-    if not all(_initials_token(t) or _western_given_word(t) or t.rstrip(".").casefold() in particles for t in tokens[1:]):
+    if not all(_initials_token(t) or given(t) or t.rstrip(".").casefold() in particles for t in tokens[1:]):
         return False
-    if any(re.sub(r"\W", "", token).casefold() in _NOT_LEADING_JR_GIVEN_KEYS for token in tokens):
+    keys = [re.sub(r"\W", "", token).casefold() for token in tokens]
+    if any(key in _NOT_LEADING_JR_GIVEN_KEYS or key in _PLACEHOLDER_GIVEN_KEYS or key.startswith("jy") for key in keys):
         return False
     if len(tokens) == 1 and len(tokens[0]) <= 2 and not _DOTTED_INITIALS_RE.fullmatch(tokens[0]):  # noqa: PLR2004
         return False
     return not _word_after_initial(tokens)
 
 
-def move_leading_suffix(first: str | None, middle: str | None, last: str | None, suffix: str | None):  # noqa: PLR0911
+def move_leading_suffix(  # noqa: PLR0911
+    first: str | None,
+    middle: str | None,
+    last: str | None,
+    suffix: str | None,
+    *,
+    broad: bool = False,
+):
     """``Jr.`` / ``James A.`` / ``Schultz`` -> ``("James", "A.", "Schultz Jr.")``: a source that rotated the name one
     field to the left (MAG) writes the suffix as the first field and the given name in the middle field.
 
@@ -1196,6 +1235,8 @@ def move_leading_suffix(first: str | None, middle: str | None, last: str | None,
     then its last word is the surname and every word before it must pass the same check; a surname field without a
     given name stays (``Jr`` / - / ``Berlin``, in PDF extraction the Jr can belong to the author before). Not when the
     source has a suffix or a suffix after the surname, and not before an East Asian surname (``Jr`` / ``Huei`` / ``Lin``).
+    ``broad`` also reads registry given names in the middle field (:func:`_possible_given_word`); the caller sets it only
+    where 0.7.3 already reads the middle-field words as a given name, so that only the Jr moves.
     """
     if (first or "").strip() not in _LEADING_SUFFIXES or any(ch.isalnum() for ch in suffix or ""):
         return None
@@ -1209,8 +1250,8 @@ def move_leading_suffix(first: str | None, middle: str | None, last: str | None,
             or not all(_initials_token(word) or _western_given_word(word) for word in words[:-1])
         ):
             return None
-        tokens, surname = words[:-1], words[-1]
-    if not _leading_jr_given_tokens(tokens):
+        tokens, surname, broad = words[:-1], words[-1], False
+    if not _leading_jr_given_tokens(tokens, broad=broad):
         return None
     if not _plain_surname(surname) or _surname_before_suffix(surname) != surname:
         return None

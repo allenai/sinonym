@@ -1,9 +1,13 @@
 """0.7.4: a leading Jr before a rotated given name goes to the suffix field; more credential words."""
 
+import gzip
+
 import pytest
 
 from sinonym.coretypes.routing_resolution import ResolutionReason
+from sinonym.resources import read_bytes
 from sinonym.services.source_repairs import is_credential_token, move_first_field_suffix, move_leading_suffix
+from sinonym.services.token_order_prior import token_role
 from sinonym.timo.interface import Instance, Predictor, SourceAuthorFields
 
 LEADING_JR_CASES = [
@@ -26,9 +30,8 @@ LEADING_JR_CASES = [
     (("Jr.", "Vicente B.", "Valdepenas", None), ("Vicente", "B.", "Valdepenas", "Jr.")),
 ]
 # Sources 0.7.4 must resolve exactly as 0.7.3 did (full output pinned from 0.7.3): leading Jr before a middle field that
-# is not a Western given name (Taiwanese syllables, groups, titles, credentials, abbreviations, words that are mostly
-# family names like Morgan), titles in the first field, all-caps short credential words that can be initials, and given
-# fields made only of credentials.
+# is not a given name (Taiwanese syllables, groups, titles, credentials, abbreviations), titles in the first field,
+# all-caps short credential words that can be initials, and given fields made only of credentials.
 CONTROLS_AS_073 = [
     (("Jr", None, "Eduardo Mortani Barbosa", None), ("Jr", "", "Eduardo Mortani Barbosa", None)),
     (("Jr", None, "Massyn", None), ("Jr", "", "Massyn", None)),
@@ -94,11 +97,8 @@ CONTROLS_AS_073 = [
     (("Jr", "Thd", "Smith", None), ("Jr", "Thd", "Smith", None)),
     (("Jr", "Jmw", "Rose", None), ("Jr", "Jmw", "Rose", None)),
     (("Jr", ". William H.", "Warren", None), ("Jr", "William H.", "Warren", None)),
-    (("Jr.", "Morgan", "Smith", None), ("Jr.", "", "Morgan Smith", None)),
     (("Jr.", "Business", "Librarians", None), ("Jr.", "Business", "Librarians", None)),
     (("Jr", "Teaching", "Staff", None), ("Jr", "Teaching", "Staff", None)),
-    (("Jr", "Dean", "Smith", None), ("Jr", "Dean", "Smith", None)),
-    (("Jr", "Earl", "Smith", None), ("Jr", "Earl", "Smith", None)),
     (("Jr", "Thomas", "Lin", None), ("Jr", "Thomas", "Lin", None)),
     (("Jr", "Leon Thomas", "Hsieh", None), ("Jr", "Leon Thomas", "Hsieh", None)),
     (("Jr", "Wm.", "Banks", None), ("Jr", "Wm.", "Banks", None)),
@@ -187,7 +187,6 @@ def test_controls_resolve_as_073(predictor: Predictor, source: tuple, expected: 
         ("Jr.", "Al", "Smith"),
         ("Jr", "Yi", "Hsieh"),
         ("Jr", "Huei", "Lin"),
-        ("Jr.", "Morgan", "Smith"),
         ("Jr.", "Business", "Librarians"),
         ("Jr", ". William H.", "Warren"),
     ],
@@ -391,7 +390,7 @@ def test_leading_jr_after_another_author_moves(predictor: Predictor) -> None:
     assert (second.first_name, second.middle_names, second.last_name, second.suffix) == ("Thomas", "", "Smith", "Jr")
 
 
-# 0.7.3 output: no given name, a word that is not a given name (Mortani, Morgan, Grant after an initial), an East Asian
+# 0.7.3 output: no given name, a word that is not a given name (Mortani, Grant after an initial), an East Asian
 # surname or given name, a group, a title, capitals.
 @pytest.mark.parametrize(
     ("source", "expected"),
@@ -401,7 +400,6 @@ def test_leading_jr_after_another_author_moves(predictor: Predictor) -> None:
         (("Jr", None, "Wei Tsai", None), ("Jr", "", "Wei Tsai", None)),
         (("Jr", None, "Jiun Chern", None), ("Jr", "", "Jiun Chern", None)),
         (("Jr", None, "Juan Cruz", None), ("Jr", "", "Juan Cruz", None)),
-        (("Jr", None, "Morgan Smith", None), ("Jr", "", "Morgan Smith", None)),
         (("Jr", None, "J. Grant Swank", None), ("Jr", "J.", "Grant Swank", None)),
         (("Jr", None, "John Van Dyke", None), ("Jr", "", "John Van Dyke", None)),
         (("Jr", None, "John Group", None), ("Jr", "", "John Group", None)),
@@ -429,3 +427,107 @@ def test_leading_jr_after_another_author_moves(predictor: Predictor) -> None:
 )
 def test_leading_jr_full_name_controls_resolve_as_073(predictor: Predictor, source: tuple, expected: tuple) -> None:
     assert _resolve(predictor, source) == expected
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (("Jr.", "Lowell L.", "Wood", None), ("Lowell", "L.", "Wood", "Jr.")),
+        (("Jr", "Amil J.", "Gerlock", None), ("Amil", "J.", "Gerlock", "Jr")),
+        (("Jr.", "Milton A.", "Surles", None), ("Milton", "A.", "Surles", "Jr.")),
+        (("Jr", "Douglas", "Smith", None), ("Douglas", "", "Smith", "Jr")),
+        (("Jr", "Howard A.", "Smith", None), ("Howard", "A.", "Smith", "Jr")),
+        (("Jr.", "Howard", "Smith", None), ("Howard", "", "Smith", "Jr.")),
+        (("Jr.", "Lewis F.", "Powell", None), ("Lewis", "F.", "Powell", "Jr.")),
+        (("Jr.", "Gordon", "Smith", None), ("Gordon", "", "Smith", "Jr.")),
+        (("Jr", "Martin", "Smith", None), ("Martin", "", "Smith", "Jr")),
+        (("Jr", "Mateo", "Smith", None), ("Mateo", "", "Smith", "Jr")),
+        (("Jr", "Earl", "Smith", None), ("Earl", "", "Smith", "Jr")),
+        (("Jr", "Will", "Smith", None), ("Will", "", "Smith", "Jr")),
+        (("Jr", "Anna", "Smith", None), ("Anna", "", "Smith", "Jr")),
+        (("Jr", "Austin", "Smith", None), ("Austin", "", "Smith", "Jr")),
+    ],
+)
+def test_leading_jr_before_registry_given_name_moves_to_suffix(
+    predictor: Predictor,
+    source: tuple,
+    expected: tuple,
+) -> None:
+    assert _resolve(predictor, source) == expected
+
+
+# 0.7.3 output: titles, Junior, an East Asian surname, a given word after an initial, a given name the registry lists
+# fewer than 100 times (Lyman).
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (("Jr", "Prince", "Smith", None), ("Jr", "Prince", "Smith", None)),
+        (("Jr", "Junior", "Smith", None), ("Jr", "Junior", "Smith", None)),
+        (("Jr", "Scott", "Lin", None), ("Jr", "Scott", "Lin", None)),
+        (("Jr.", "J. Douglas", "Smith", None), ("Jr.", "J.", "Douglas Smith", None)),
+        (("Lyman, Jr.", None, "Spitzer", None), ("Jr.", "Spitzer", "Lyman", None)),
+        (("Jr", "Lyman", "Smith", None), ("Jr", "Lyman", "Smith", None)),
+    ],
+)
+def test_leading_jr_registry_controls_resolve_as_073(predictor: Predictor, source: tuple, expected: tuple) -> None:
+    assert _resolve(predictor, source) == expected
+
+
+# 0.7.3 output: the comma move and the full name in the surname field read only the common given names (the registry
+# list also holds surnames: Howard, Lewis, Gordon); in the middle field the list counts only where 0.7.3 keeps the words
+# as given names (``Smith Jones`` and ``Morgan Smith`` are read as surnames); words left out of the list.
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (("Johnson, Jr.", None, "Howard", None), ("Jr.", "Howard", "Johnson", None)),
+        (("Smith, Jr.", None, "Gordon", None), ("Jr.", "Gordon", "Smith", None)),
+        (("Williams, Jr.", None, "Lewis", None), ("Jr.", "", "Lewis Williams", None)),
+        (("Davis, Jr.", None, "Martin", None), ("Jr.", "Martin", "Davis", None)),
+        (("Jones, Jr.", None, "Douglas", None), ("Jr.", "Douglas", "Jones", None)),
+        (("Miller, III", None, "Scott", None), ("III", "Scott", "Miller", None)),
+        (("Garcia, Jr.", None, "Mateo", None), ("Jr.", "Mateo", "Garcia", None)),
+        (("Johnson, III", None, "Earl", None), ("III", "Earl", "Johnson", None)),
+        (("Clark, Jr.", None, "Lyman", None), ("Jr.", "Lyman", "Clark", None)),
+        (("Rodriguez, Jr.", None, "Esteban", None), ("Jr.", "Esteban", "Rodriguez", None)),
+        (("Baker, Jr.", None, "Russell", None), ("Jr.", "Russell", "Baker", None)),
+        (("Khan, Jr.", None, "Imran", None), ("Jr.", "Imran", "Khan", None)),
+        (("Gordon, Jr.", None, "Newkirk", None), ("Jr.", "Newkirk", "Gordon", None)),
+        (("Neal J., II", None, "Evans", None), ("II", "Evans", "Neal J.", None)),
+        (("Jr", None, "Garcia Martinez", None), ("Jr", "", "Garcia Martinez", None)),
+        (("Jr", None, "Lopez Garcia", None), ("Jr", "", "Lopez Garcia", None)),
+        (("Jr", None, "Santos Silva", None), ("Jr", "", "Santos Silva", None)),
+        (("Jr", None, "Kumar Singh", None), ("Jr", "", "Kumar Singh", None)),
+        (("Jr", None, "Smith Johnson", None), ("Jr", "", "Smith Johnson", None)),
+        (("Jr", None, "Morgan Smith", None), ("Jr", "", "Morgan Smith", None)),
+        (("Jr", None, "Douglas Smith", None), ("Jr", "", "Douglas Smith", None)),
+        (("Jr", "Smith", "Jones", None), ("Jr", "", "Smith Jones", None)),
+        (("Jr.", "Morgan", "Smith", None), ("Jr.", "", "Morgan Smith", None)),
+        (("Jr", "Dean", "Smith", None), ("Jr", "Dean", "Smith", None)),
+        (("Jr", "Hwa", "Chern", None), ("Jr", "Hwa", "Chern", None)),
+        (("Jr", "Jyun", "Liou", None), ("Jr", "Jyun", "Liou", None)),
+        (("Jr", "China", "Daily", None), ("Jr", "China", "Daily", None)),
+        (("Jr", None, "London Press", None), ("Jr", "", "London Press", None)),
+        (("Jr", "India", "Limited", None), ("Jr", "India", "Limited", None)),
+        (("Jr", "Paris", "Match", None), ("Jr", "Paris", "Match", None)),
+        (("Jr", "Fnu", "Smith", None), ("Jr", "Fnu", "Smith", None)),
+        (("Jr", "Jordan", "Times", None), ("Jr", "Jordan", "Times", None)),
+        (("Jr", "Santiago", "Times", None), ("Jr", "Santiago", "Times", None)),
+        (("Jr", "Orlando", "Sentinel", None), ("Jr", "Orlando", "Sentinel", None)),
+        (("Jr", "Austin", "Chronicle", None), ("Jr", "Austin", "Chronicle", None)),
+    ],
+)
+def test_registry_given_names_controls_resolve_as_073(predictor: Predictor, source: tuple, expected: tuple) -> None:
+    assert _resolve(predictor, source) == expected
+
+
+def test_registry_given_names_file_holds_only_words() -> None:
+    words = gzip.decompress(read_bytes("leading_jr_given_names.txt.gz")).decode("utf-8").split("\n")
+    assert words[-1] == ""
+    assert all(word.isalpha() and word == word.casefold() for word in words[:-1])
+    assert {"howard", "lewis", "gordon", "martin", "mateo", "earl", "anna", "anita", "aiden", "angie", "ana"} <= set(words)
+    assert not {"junior", "júnior", "jr", "sr", "prince", "sister", "dr", "md", "group", "van", "xiaoming", "kim"} & set(words)
+    pinyin = {"yuhua", "jiahui", "xiaoming", "wenjun", "meiling", "weiming", "yating", "peishan", "hwa", "jyun"}
+    places = {"china", "india", "africa", "london", "paris", "berlin", "york"}
+    assert not (pinyin | places | {"akiko", "hiroshi", "fnu", "mst", "mhd", "mohd", "ddd", "dean"}) & set(words)
+    assert not {"daily", "journal", "jyoti", "jyothi", "jyotsna", "jyrki"} & set(words)
+    assert not [word for word in words[:-1] if token_role(word.capitalize()) == "surname"]

@@ -102,6 +102,7 @@ def _repaired_source(
     *,
     move_suffix: bool = True,
     peer_jr: bool = False,
+    broad_jr: bool = False,
 ) -> tuple[SourceAuthorFields, SourceAuthorFields | None]:
     """The source with a recoverable field defect repaired (services/source_repairs.py), else unchanged, and the source
     before the given-field credential repair when that repair applied (``None`` otherwise).
@@ -132,7 +133,13 @@ def _repaired_source(
         )
     leading = None
     if move_suffix and not peer_jr:
-        leading = _move_leading_suffix(author.first_name, author.middle_names, author.last_name, author.suffix)
+        leading = _move_leading_suffix(
+            author.first_name,
+            author.middle_names,
+            author.last_name,
+            author.suffix,
+            broad=broad_jr,
+        )
     if leading is not None and not _reviewed_source(source):
         author = author.copy(
             update={"first_name": leading[0], "middle_names": leading[1], "last_name": leading[2], "suffix": None},
@@ -171,13 +178,13 @@ def _is_source_passthrough(author: ResolvedAuthorFields) -> bool:
     return from_source and author.resolution_action is not _ResolutionAction.ASSIGN
 
 
-def _unmoved_suffix(author: ResolvedAuthorFields, source: SourceAuthorFields) -> ResolvedAuthorFields:
+def _unmoved_suffix(author: ResolvedAuthorFields, source: SourceAuthorFields, *, broad_jr: bool) -> ResolvedAuthorFields:
     """A source passthrough (a non-person, an abstained name) is not parsed, so a suffix ``_move_middle_suffix``,
     ``_move_first_field_suffix`` or ``_move_leading_suffix`` wrote after the surname would stay in the surname field
     (``ARISE`` / ``III`` / ``Consortium``): the move is undone."""
     if not _is_source_passthrough(author):
         return author
-    moved, unmoved = _repaired_source(source)[0], _repaired_source(source, move_suffix=False)[0]
+    moved, unmoved = _repaired_source(source, broad_jr=broad_jr)[0], _repaired_source(source, move_suffix=False)[0]
     if moved.last_name == unmoved.last_name or author.last_name != moved.last_name:
         return author
     given = {"first_name": unmoved.first_name or "", "middle_names": unmoved.middle_names or ""}
@@ -186,13 +193,13 @@ def _unmoved_suffix(author: ResolvedAuthorFields, source: SourceAuthorFields) ->
     return author.copy(update={**given, "last_name": unmoved.last_name})
 
 
-def _source_suffix(author: ResolvedAuthorFields, source: SourceAuthorFields) -> ResolvedAuthorFields:
+def _source_suffix(author: ResolvedAuthorFields, source: SourceAuthorFields, *, broad_jr: bool) -> ResolvedAuthorFields:
     """The suffix shown as the source wrote it; a source passthrough or a suppressed author keeps its suffix as is."""
     if author.resolution_action is _ResolutionAction.SUPPRESS or _is_source_passthrough(author):
         return author
     first_field = _move_first_field_suffix(source.first_name, source.middle_names, source.last_name, None)
     moved = bool(source.suffix) and (bool((source.middle_names or "").strip()) or first_field is not None)
-    last = _repaired_source(source)[0].last_name if moved else source.last_name
+    last = _repaired_source(source, broad_jr=broad_jr)[0].last_name if moved else source.last_name
     fields = (source.first_name, source.middle_names, last, source.suffix)
     suffix = _display_suffix(fields, author.last_name, author.suffix)
     return author if suffix == author.suffix else author.copy(update={"suffix": suffix})
@@ -240,6 +247,32 @@ class Prediction(_Model):
     """One paper's positionally aligned, directly writable author fields."""
 
     authors: list[ResolvedAuthorFields] = _Field(default_factory=list)
+
+
+def _broad_leading_jr(
+    instances: list[Instance],
+    repairs: list[list[tuple[SourceAuthorFields, SourceAuthorFields | None]]],
+    predictions: list[Prediction],
+    peer_jr: list[list[bool]],
+) -> set[tuple[int, int]]:
+    """Authors whose leading Jr moves only with registry given names (``broad``) and whose middle-field words the
+    prediction without that move keeps as given names: ``Jr`` / ``Howard`` / ``Smith`` moves, ``Jr`` / ``Smith`` /
+    ``Jones`` (read as the surname Smith Jones) stays."""
+    broad = set()
+    for index, instance in enumerate(instances):
+        for author_index, author in enumerate(instance.pp_authors):
+            if peer_jr[index][author_index] or (author.first_name or "").strip() not in {"Jr", "Jr."}:
+                continue
+            moved = _repaired_source(author, broad_jr=True)[0]
+            if moved == repairs[index][author_index][0]:
+                continue
+            given = _words(f"{moved.first_name or ''} {moved.middle_names or ''}")
+            kept = predictions[index].authors[author_index]
+            if not set(given) & set(_words(kept.last_name or "")) and set(given) <= set(
+                _words(f"{kept.first_name or ''} {kept.middle_names or ''}"),
+            ):
+                broad.add((index, author_index))
+    return broad
 
 
 class PredictorConfig(_BaseSettings):
@@ -394,25 +427,43 @@ class Predictor:
 
     def predict_batch(self, instances: list[Instance]) -> list[Prediction]:
         """Resolve one prediction per paper, preserving paper and author order."""
-        predictions = self._predict_repaired(instances)
+        peer_jr = [[_leading_jr_with_peer(i.pp_authors, index) for index in range(len(i.pp_authors))] for i in instances]
+        repairs = [
+            [_repaired_source(author, peer_jr=peer) for author, peer in zip(i.pp_authors, peers, strict=True)]
+            for i, peers in zip(instances, peer_jr, strict=True)
+        ]
+        predictions = self._predict_repaired(instances, repairs)
+        broad = _broad_leading_jr(instances, repairs, predictions, peer_jr)
+        if broad:
+            for index, author_index in broad:
+                author = instances[index].pp_authors[author_index]
+                repairs[index][author_index] = _repaired_source(author, broad_jr=True)
+            redone = sorted({index for index, _ in broad})
+            for index, prediction in zip(
+                redone,
+                self._predict_repaired([instances[i] for i in redone], [repairs[i] for i in redone]),
+                strict=True,
+            ):
+                predictions[index] = prediction
         return [
             Prediction.construct(
                 authors=[
-                    _source_suffix(_unmoved_suffix(author, source), source)
-                    for author, source in zip(p.authors, i.pp_authors, strict=True)
+                    _source_suffix(
+                        _unmoved_suffix(author, source, broad_jr=(index, j) in broad),
+                        source,
+                        broad_jr=(index, j) in broad,
+                    )
+                    for j, (author, source) in enumerate(zip(p.authors, i.pp_authors, strict=True))
                 ],
             )
-            for p, i in zip(predictions, instances, strict=True)
+            for index, (p, i) in enumerate(zip(predictions, instances, strict=True))
         ]
 
-    def _predict_repaired(self, instances: list[Instance]) -> list[Prediction]:
-        repairs = [
-            [
-                _repaired_source(author, peer_jr=_leading_jr_with_peer(instance.pp_authors, index))
-                for index, author in enumerate(instance.pp_authors)
-            ]
-            for instance in instances
-        ]
+    def _predict_repaired(
+        self,
+        instances: list[Instance],
+        repairs: list[list[tuple[SourceAuthorFields, SourceAuthorFields | None]]],
+    ) -> list[Prediction]:
         repaired_instances = [
             instance
             if all(author is orig for (author, _), orig in zip(repaired, instance.pp_authors, strict=True))
