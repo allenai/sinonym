@@ -18,10 +18,17 @@ LEADING_JR_CASES = [
     (("Jr", "William", "Hunt", None), ("William", "", "Hunt", "Jr")),
     (("Jr", "Juan", "Cruz", None), ("Juan", "", "Cruz", "Jr")),
     (("Jr.", "Jean-Paul", "Martin", None), ("Jean-Paul", "", "Martin", "Jr.")),
+    (("Jr.", "Henry E.", "Kyburg", None), ("Henry", "E.", "Kyburg", "Jr.")),
+    (("Jr.", "Thomas R.", "Wheaton", None), ("Thomas", "R.", "Wheaton", "Jr.")),
+    (("Jr.", "George", "McGhee", None), ("George", "", "McGhee", "Jr.")),
+    (("Jr", "Floyd", "Smith", None), ("Floyd", "", "Smith", "Jr")),
+    (("Jr.", "John Thomas", "Smith", None), ("John", "Thomas", "Smith", "Jr.")),
+    (("Jr.", "Vicente B.", "Valdepenas", None), ("Vicente", "B.", "Valdepenas", "Jr.")),
 ]
 # Sources 0.7.4 must resolve exactly as 0.7.3 did (full output pinned from 0.7.3): leading Jr before a middle field that
-# is not a Western given name (Taiwanese syllables, groups, titles, credentials, abbreviations, corpus-ambiguous words
-# like Henry), titles in the first field, and all-caps short credential words that can be initials.
+# is not a Western given name (Taiwanese syllables, groups, titles, credentials, abbreviations, words that are mostly
+# family names like Morgan), titles in the first field, all-caps short credential words that can be initials, and given
+# fields made only of credentials.
 CONTROLS_AS_073 = [
     (("Jr", None, "Eduardo Mortani Barbosa", None), ("Jr", "", "Eduardo Mortani Barbosa", None)),
     (("Jr", None, "Massyn", None), ("Jr", "", "Massyn", None)),
@@ -87,7 +94,16 @@ CONTROLS_AS_073 = [
     (("Jr", "Thd", "Smith", None), ("Jr", "Thd", "Smith", None)),
     (("Jr", "Jmw", "Rose", None), ("Jr", "Jmw", "Rose", None)),
     (("Jr", ". William H.", "Warren", None), ("Jr", "William H.", "Warren", None)),
-    (("Jr.", "Henry E.", "Kyburg", None), ("Jr.", "Henry E.", "Kyburg", None)),
+    (("Jr.", "Morgan", "Smith", None), ("Jr.", "", "Morgan Smith", None)),
+    (("Jr.", "Business", "Librarians", None), ("Jr.", "Business", "Librarians", None)),
+    (("Jr", "Teaching", "Staff", None), ("Jr", "Teaching", "Staff", None)),
+    (("Jr", "Dean", "Smith", None), ("Jr", "Dean", "Smith", None)),
+    (("Jr", "Earl", "Smith", None), ("Jr", "Earl", "Smith", None)),
+    (("Jr", "Thomas", "Lin", None), ("Jr", "Thomas", "Lin", None)),
+    (("Jr", "Leon Thomas", "Hsieh", None), ("Jr", "Leon Thomas", "Hsieh", None)),
+    (("Jr", "Wm.", "Banks", None), ("Jr", "Wm.", "Banks", None)),
+    (("Frcsc", "Facog", "Fsogc", None), ("Facog", "", "Fsogc", None)),
+    (("MMSc", "FRCSC", "Munir Boodhwani MD", None), ("MMSc", "", "Munir Boodhwani", None)),
     (("John", "RPN", "Smith", None), ("John", "R. P. N.", "Smith", None)),
     (("A.", "DVM", "Prasad", None), ("A.", "Dvm", "Prasad", None)),
     (("John", "ARRT", "Smith", None), ("John", "Arrt", "Smith", None)),
@@ -143,7 +159,8 @@ def test_controls_resolve_as_073(predictor: Predictor, source: tuple, expected: 
         ("Jr.", "Al", "Smith"),
         ("Jr", "Yi", "Hsieh"),
         ("Jr", "Huei", "Lin"),
-        ("Jr.", "Henry E.", "Kyburg"),
+        ("Jr.", "Morgan", "Smith"),
+        ("Jr.", "Business", "Librarians"),
         ("Jr", ". William H.", "Warren"),
     ],
 )

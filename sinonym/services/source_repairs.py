@@ -194,6 +194,11 @@ SPELLED_CREDENTIAL_WORDS = frozenset(
         *("arrt", "bcps", "dmsci", "dvm", "mmsc", "pstat", "rpn"),
     },
 )
+# Credential words added to the two lists above after the given-field rules were tuned. When the first and middle
+# fields hold nothing else, strip_credentials reads them as name words, as it did before they were listed.
+_LATE_CREDENTIAL_WORDS = frozenset(
+    {"bsoptom", "facog", "fismrm", "fjsim", "frcssn", "arrt", "bcps", "dmsci", "dvm", "mmsc", "pstat", "rpn"},
+)
 _CREDENTIAL_PUNCTUATION_RE = re.compile(r"[.,;:()]")
 _LETTER_INITIALS_RE = re.compile(r"(?:[^\W\d_]\.)+[^\W\d_]?\.?,?")
 _NAME_TOKEN_RE = re.compile(r"[^\W\d_]+(?:[-'\u2019.][^\W\d_]+)*\.?")
@@ -213,24 +218,27 @@ def _degree_spelling(token: str) -> bool:
 
 
 @lru_cache(maxsize=65536)
-def is_credential_token(token: str) -> bool:
+def is_credential_token(token: str, ignore: frozenset[str] = frozenset()) -> bool:
     """A listed degree or post-nominal, in any case, dots and commas ignored. A run of dotted single letters (``M.S.C.``)
     is never one: people write their initials that way."""
     if _LETTER_INITIALS_RE.fullmatch(token):
         return False
     key = _CREDENTIAL_PUNCTUATION_RE.sub("", token).casefold()
+    if key in ignore:
+        return False
     return key in CREDENTIAL_WORDS or (key in SPELLED_CREDENTIAL_WORDS and _degree_spelling(token))
 
 
-def _trailing_credential_count(tokens: list[str]) -> int:
+def _trailing_credential_count(tokens: list[str], ignore: frozenset[str] = frozenset()) -> int:
     count = 0
-    while count < len(tokens) and is_credential_token(tokens[-1 - count]):
+    while count < len(tokens) and is_credential_token(tokens[-1 - count], ignore):
         count += 1
     return count
 
 
-def _name_word(token: str) -> bool:
-    return bool(_NAME_TOKEN_RE.fullmatch(token)) and _CREDENTIAL_PUNCTUATION_RE.sub("", token).casefold() not in _NOT_NAME_KEYS
+def _name_word(token: str, ignore: frozenset[str] = frozenset()) -> bool:
+    key = _CREDENTIAL_PUNCTUATION_RE.sub("", token).casefold()
+    return bool(_NAME_TOKEN_RE.fullmatch(token)) and (key in ignore or key not in _NOT_NAME_KEYS)
 
 
 def _has_surname(last: str | None) -> bool:
@@ -255,9 +263,23 @@ def strip_credentials(first: str | None, middle: str | None, last: str | None, s
     The surname field is never rewritten and must keep a word that is not a credential or title. The suffix field
     is not read.
     """
+    stripped = _strip_credentials(first, middle, last, suffix)
+    tokens = (first or "").split() + (middle or "").split()
+    if stripped is None and tokens and all(map(is_credential_token, tokens)):
+        return _strip_credentials(first, middle, last, suffix, _LATE_CREDENTIAL_WORDS)
+    return stripped
+
+
+def _strip_credentials(
+    first: str | None,
+    middle: str | None,
+    last: str | None,
+    suffix: str | None,
+    ignore: frozenset[str] = frozenset(),
+) -> tuple[str | None, str | None] | None:
     first_tokens, middle_tokens = (first or "").split(), (middle or "").split()
-    first_cut = len(first_tokens) - _trailing_credential_count(first_tokens)
-    middle_cut = len(middle_tokens) - _trailing_credential_count(middle_tokens)
+    first_cut = len(first_tokens) - _trailing_credential_count(first_tokens, ignore)
+    middle_cut = len(middle_tokens) - _trailing_credential_count(middle_tokens, ignore)
     if (first_cut == len(first_tokens) and middle_cut == len(middle_tokens)) or not _has_surname(last):
         return None
     given, kept_middle = first_tokens[:first_cut], middle_tokens[:middle_cut]
@@ -265,10 +287,10 @@ def strip_credentials(first: str | None, middle: str | None, last: str | None, s
         parser_drops = reviewed_source_cleanup_pattern(first, middle, last, suffix) is not None or any(
             _CREDENTIAL_PUNCTUATION_RE.sub("", token).casefold() in _CREDENTIAL_KEYS for token in first_tokens
         )
-        if parser_drops or not kept_middle or not all(map(_name_word, kept_middle)):
+        if parser_drops or not kept_middle or not all(_name_word(t, ignore) for t in kept_middle):
             return None
         return None, " ".join(kept_middle)
-    if not given or not all(map(_name_word, given)) or not all(map(_name_word, kept_middle)):
+    if not given or not all(_name_word(t, ignore) for t in given) or not all(_name_word(t, ignore) for t in kept_middle):
         return None
     return " ".join(given), " ".join(kept_middle) or None
 
@@ -1047,11 +1069,36 @@ def _initials_token(token: str) -> bool:
     return bool(_DOTTED_INITIALS_RE.fullmatch(token)) or (len(token) == 1 and token.isupper())
 
 
+# Common English and European given names the corpus table (``token_role``) leaves undecided because they are also
+# family names (Thomas, George, Henry); for move_leading_suffix only, where the first field already reads as a suffix.
+_WESTERN_GIVEN_NAMES = frozenset(
+    {
+        *("adolph", "agustin", "albert", "allan", "alonzo", "ambrose", "armand", "aubrey", "augustus", "bernard"),
+        *("bernardo", "bertram", "billy", "bruce", "byron", "calvin", "casimiro", "cecil", "chester", "clifton"),
+        *("conrad", "constantino", "cornelius", "cristobal", "dwight", "eldon", "elmer", "elvin", "emmett", "ervin"),
+        *("felix", "filomeno", "floyd", "francis", "frank", "franz", "fredrick", "george", "gerard", "glenn"),
+        *("gregory", "henry", "herbert", "hubert", "jacob", "jacobo", "joseph", "kurt", "lawrence", "leland", "leo"),
+        *("leon", "leonard", "leroy", "leslie", "lester", "louis", "marcelino", "marcus", "mathias", "maximino"),
+        *("melvin", "nathan", "noel", "norman", "oliver", "percy", "ponciano", "ramiro", "raymond", "roderick"),
+        *("roy", "rudolph", "salvador", "sheldon", "simeon", "stanley", "stephan", "sylvester", "terry", "thaddeus"),
+        *("thomas", "vernon", "vicente", "vincent", "walter", "wendell", "wesley", "wilbert", "wilbur", "willard"),
+        *("willie"),
+    },
+)
+
+
 def _western_given_word(token: str) -> bool:
     """Every part of the word (``Jean-Paul``) is capitalized and one the corpus writes almost only as a given name
-    (``token_role``). That list holds a few Mandarin syllables (``Huei``, ``Tze``), which do not count."""
+    (``token_role``) or a listed common given name. The corpus list holds a few Mandarin syllables (``Huei``, ``Tze``),
+    which do not count."""
     parts = _WORD_PART_RE.split(token)
-    return all(part and part[0].isupper() and token_role(part) == "given" and not _wade_giles_syllable(part) for part in parts)
+    return all(
+        part
+        and part[0].isupper()
+        and (token_role(part) == "given" or part.casefold() in _WESTERN_GIVEN_NAMES)
+        and not _wade_giles_syllable(part)
+        for part in parts
+    )
 
 
 def _word_after_initial(tokens: list[str]) -> bool:
