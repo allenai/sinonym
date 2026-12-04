@@ -174,6 +174,10 @@ def collapse_doubled_initial_periods(first: str | None, middle: str | None, last
     return fixed_first, fixed_middle
 
 
+# Credential words added after the given-field rules were tuned. When the first and middle fields hold nothing else,
+# strip_credentials reads them as name words, as it did before they were listed.
+_LATE_CREDENTIAL_WORDS = frozenset({"bsoptom", "facog", "fismrm", "fjsim", "frcssn"})
+_LATE_SPELLED_CREDENTIAL_WORDS = frozenset({"dmsci", "mmsc", "pstat"})
 # Degrees and post-nominals that are never a given name or a run of initials (ORCID registry and corpus evidence).
 CREDENTIAL_WORDS = frozenset(
     {
@@ -183,7 +187,7 @@ CREDENTIAL_WORDS = frozenset(
         *("franzcp", "frcog", "frcophth", "frcp", "frcpath", "frcpc", "frcpch", "frcpe", "frcpi", "frcpsych", "frcr"),
         *("frcs", "frcsc", "frcse", "frcsed", "frcsi"),
         *("mrcgp", "mrcog", "mrcp", "mrcpch", "mrcpi", "mrcpsych", "mrcs", "mrcsed", "mrcvs"),
-        *("bsoptom", "facog", "fismrm", "fjsim", "frcssn"),
+        *_LATE_CREDENTIAL_WORDS,
     },
 )
 # Degrees whose capitals or Title case are also people's middle initials (MSC, MPH, LLM in Dutch and Brazilian names) or
@@ -191,13 +195,8 @@ CREDENTIAL_WORDS = frozenset(
 SPELLED_CREDENTIAL_WORDS = frozenset(
     {
         *("msc", "bsc", "dsc", "scd", "mph", "llm", "llb", "edd", "meng", "beng"),
-        *("dmsci", "mmsc", "pstat"),
+        *_LATE_SPELLED_CREDENTIAL_WORDS,
     },
-)
-# Credential words added to the two lists above after the given-field rules were tuned. When the first and middle
-# fields hold nothing else, strip_credentials reads them as name words, as it did before they were listed.
-_LATE_CREDENTIAL_WORDS = frozenset(
-    {"bsoptom", "facog", "fismrm", "fjsim", "frcssn", "dmsci", "mmsc", "pstat"},
 )
 _CREDENTIAL_PUNCTUATION_RE = re.compile(r"[.,;:()]")
 _LETTER_INITIALS_RE = re.compile(r"(?:[^\W\d_]\.)+[^\W\d_]?\.?,?")
@@ -266,7 +265,7 @@ def strip_credentials(first: str | None, middle: str | None, last: str | None, s
     stripped = _strip_credentials(first, middle, last, suffix)
     tokens = (first or "").split() + (middle or "").split()
     if stripped is None and tokens and all(map(is_credential_token, tokens)):
-        return _strip_credentials(first, middle, last, suffix, _LATE_CREDENTIAL_WORDS)
+        return _strip_credentials(first, middle, last, suffix, _LATE_CREDENTIAL_WORDS | _LATE_SPELLED_CREDENTIAL_WORDS)
     return stripped
 
 
@@ -1059,7 +1058,7 @@ def move_first_field_suffix(first: str | None, middle: str | None, last: str | N
     return " ".join(part for part in moved[:2] if part), None, moved[2]
 
 
-_LEADING_SUFFIXES = frozenset({"Jr", "Jr."})
+LEADING_SUFFIXES = frozenset({"Jr", "Jr."})
 _DOTTED_INITIALS_RE = re.compile(r"(?:[A-Z]\.){1,3}")
 _WORD_PART_RE = re.compile(r"[-'’.]")
 _WADE_GILES_ONSETS = (("hs", "x"), ("tz", "z"), ("ts", "z"))
@@ -1261,7 +1260,7 @@ def move_leading_suffix(  # noqa: PLR0911
     names in the middle field (:func:`_possible_given_word`); the caller sets it only where 0.7.3 already reads the
     middle-field words as a given name, so that only the Jr moves.
     """
-    if (first or "").strip() not in _LEADING_SUFFIXES or any(ch.isalnum() for ch in suffix or ""):
+    if (first or "").strip() not in LEADING_SUFFIXES or any(ch.isalnum() for ch in suffix or ""):
         return None
     tokens = _spelled_lone_initials((middle or "").split())
     surname = (last or "").strip()

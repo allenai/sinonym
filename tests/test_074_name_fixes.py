@@ -6,7 +6,15 @@ import pytest
 
 from sinonym.coretypes.routing_resolution import ResolutionReason
 from sinonym.resources import read_bytes
-from sinonym.services.source_repairs import is_credential_token, move_first_field_suffix, move_leading_suffix
+from sinonym.services.source_repairs import (
+    _LATE_CREDENTIAL_WORDS,
+    _LATE_SPELLED_CREDENTIAL_WORDS,
+    CREDENTIAL_WORDS,
+    SPELLED_CREDENTIAL_WORDS,
+    is_credential_token,
+    move_first_field_suffix,
+    move_leading_suffix,
+)
 from sinonym.services.token_order_prior import token_role
 from sinonym.timo.interface import Instance, Predictor, SourceAuthorFields
 
@@ -526,7 +534,7 @@ def test_registry_given_names_file_holds_only_words() -> None:
     assert not {"junior", "júnior", "jr", "sr", "prince", "sister", "dr", "md", "group", "van", "xiaoming", "kim"} & set(words)
     pinyin = {"yuhua", "jiahui", "xiaoming", "wenjun", "meiling", "weiming", "yating", "peishan", "hwa", "jyun"}
     places = {"china", "india", "africa", "london", "paris", "berlin", "york"}
-    assert not (pinyin | places | {"akiko", "hiroshi", "fnu", "mst", "mhd", "mohd", "ddd", "dean"}) & set(words)
+    assert not (pinyin | places | {"akiko", "hiroshi", "fnu", "mst", "mhd", "mohd", "aaa", "ddd", "dean"}) & set(words)
     assert not {"daily", "journal", "jyoti", "jyothi", "jyotsna", "jyrki"} & set(words)
     assert not [word for word in words[:-1] if token_role(word.capitalize()) == "surname"]
 
@@ -577,3 +585,19 @@ def test_leading_jr_before_lone_or_joined_initials_moves_to_suffix(
 )
 def test_leading_jr_initials_controls_resolve_as_073(predictor: Predictor, source: tuple, expected: tuple) -> None:
     assert _resolve(predictor, source) == expected
+
+
+def test_late_credential_words_are_listed_once() -> None:
+    assert _LATE_CREDENTIAL_WORDS <= CREDENTIAL_WORDS
+    assert _LATE_SPELLED_CREDENTIAL_WORDS <= SPELLED_CREDENTIAL_WORDS
+    assert not _LATE_CREDENTIAL_WORDS & _LATE_SPELLED_CREDENTIAL_WORDS
+
+
+@pytest.mark.parametrize("suffix", [None, "", " ", "."])
+def test_middle_suffix_replaces_an_empty_or_dot_suffix_field(predictor: Predictor, suffix: str | None) -> None:
+    assert _resolve(predictor, ("Joseph", "Thomas Iii", "Bradley", suffix)) == ("Joseph", "Thomas", "Bradley", "III")
+
+
+def test_peer_held_leading_jr_with_a_dot_suffix_resolves_as_073(predictor: Predictor) -> None:
+    authors = [("Jr.", "James A.", "Schultz", "."), ("James A.", None, "Schultz", None)]
+    assert _resolve_all(predictor, authors) == ("Jr.", "James A.", "Schultz", ".")
