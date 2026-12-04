@@ -538,6 +538,9 @@ def test_registry_given_names_file_holds_only_words() -> None:
     assert not {"daily", "journal", "jyoti", "jyothi", "jyotsna", "jyrki"} & set(words)
     assert not {"okx", "ghastly", "digital", "media", "lic"} & set(words)
     assert {"moh", "muh", "fco", "akm"} <= set(words)
+    fake_account_surnames = {"desrosier", "earwood", "lawver", "livers", "millsaps", "redus", "sandridge", "shofner"}
+    fake_account_surnames |= {"siegal", "sumler", "tusing", "stlouis"}
+    assert not (fake_account_surnames | {"ascacsaca", "xoilac", "nhà", "kèo", "revista", "jurnal"}) & set(words)
     assert not [word for word in words[:-1] if token_role(word.capitalize()) == "surname"]
 
 
