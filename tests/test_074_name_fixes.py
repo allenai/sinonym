@@ -536,6 +536,8 @@ def test_registry_given_names_file_holds_only_words() -> None:
     places = {"china", "india", "africa", "london", "paris", "berlin", "york"}
     assert not (pinyin | places | {"akiko", "hiroshi", "fnu", "mst", "mhd", "mohd", "aaa", "ddd", "dean"}) & set(words)
     assert not {"daily", "journal", "jyoti", "jyothi", "jyotsna", "jyrki"} & set(words)
+    assert not {"okx", "ghastly", "digital", "media", "lic"} & set(words)
+    assert {"moh", "muh", "fco", "akm"} <= set(words)
     assert not [word for word in words[:-1] if token_role(word.capitalize()) == "surname"]
 
 
