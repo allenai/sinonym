@@ -248,6 +248,120 @@ def _compose(base: str, combining: str) -> str | None:
 
 _CARON_BASES = frozenset("cdelnrstzCDELNRSTZ")
 
+# LaTeX writes an accented i as the accent plus a dotless ``\\i``, and extraction leaves that accent as its own character
+# beside the ı (``Mart´ınez``), on the letter before it (``Rodŕıguez``, ``Löıc``) or after it (``Martı́nez``). Turkish, the
+# common source of a real ı, uses none of these accents, so an ı beside one is always the accented i.
+_I_ACCENTS = "\u0301\u0300\u0308\u0302\u0304"
+_I_ACCENT_OF_SPACING = {
+    "\u00b4": "\u0301", "`": "\u0300", "\u00a8": "\u0308", "\u02c6": "\u0302", "^": "\u0302", "\u00af": "\u0304",
+    "\u02d9": "\u0307",
+}
+_I_SPACING = "".join(re.escape(mark) for mark in _I_ACCENT_OF_SPACING)
+_COMBINING_AFTER_DOTLESS_RE = re.compile("\u0131([" + _I_ACCENTS + "\u0307])")
+_SPACING_AFTER_DOTLESS_RE = re.compile("\u0131([" + _I_SPACING + "])(?![" + _I_SPACING + "])(?P<after>[^\\W\\d_])?")
+_SPACING_BEFORE_DOTLESS_RE = re.compile("(?P<prev>[^\\W\\d_])?(?P<mark>[" + _I_SPACING + "])\u0131")
+_COMBINING_BEFORE_DOTLESS_RE = re.compile("(?P<base>[^\\W\\d_])(?P<mark>[" + _I_ACCENTS + "])\u0131")
+_LETTER_BEFORE_DOTLESS_RE = re.compile("(?P<before>.)?(?P<letter>[^\\W\\d_])\u0131", re.DOTALL)
+# vowel carons and ǰ are not Czech or Slovak letters: in a token whose accents sit before their letters the caron
+# belongs to the next consonant (``Jǐŕı`` → ``Jiří``, ``Doleǰśı`` → ``Dolejší``)
+_TURKIC_LETTER_RE = re.compile("[\u011f\u011e\u01e7\u01e6\u0130\u015f\u015e]")
+_CARON_ON_WRONG_LETTER_RE = re.compile("([\u01ce\u01d0\u01d2\u01d4\u01f0\u01cd\u01cf\u01d1\u01d3])([cdnrstzCDNRSTZ])")
+
+
+def _accented_i(combining: str, allowed: str) -> str | None:
+    if combining not in allowed:
+        return None
+    return "i" if combining == "\u0307" else _compose("i", combining)
+
+
+def _keeps_own_accent(base: str, combining: str) -> bool:
+    """Whether the accent on the letter before a dotless i is that letter's own: an i, the Turkish ü, or ĝ for ğ."""
+    low = base.lower()
+    return low in ("i", "\u0131") or (low == "u" and combining == "\u0308") or (low == "g" and combining == "\u0302")
+
+
+def _repair_dotless_i_marks(token: str, allowed: str) -> str:
+    def after(match):
+        return _accented_i(match.group(1), allowed) or match.group(0)
+
+    def spacing_after(match):
+        mark, nxt = match.group(1), match.group("after") or ""
+        if mark == "\u00a8" and nxt and nxt in "ouOU":
+            return match.group(0)  # Turkish compounds: the diaeresis is the next vowel's (``Sarı¨oz`` is Sarıöz)
+        out = _accented_i(_I_ACCENT_OF_SPACING[mark], allowed)
+        return out + nxt if out is not None else match.group(0)
+
+    def spacing_before(match):
+        prev, mark = match.group("prev") or "", match.group("mark")
+        if not prev and mark in "\u00b4`^":
+            return match.group(0)  # a quote mark before a word that starts with ı
+        out = _accented_i(_I_ACCENT_OF_SPACING[mark], allowed)
+        return prev + out if out is not None else match.group(0)
+
+    def combining_before(match):
+        base, mark = match.group("base"), match.group("mark")
+        out = _accented_i(mark, allowed)
+        return match.group(0) if out is None or _keeps_own_accent(base, mark) else base + out
+
+    def composed_before(match):
+        before, letter = match.group("before") or "", match.group("letter")
+        parts = unicodedata.normalize("NFD", letter)
+        base, mark = parts[:1], parts[1:]
+        if len(mark) != 1 or mark not in _I_ACCENTS or _keeps_own_accent(base, mark):
+            return match.group(0)
+        if letter.isupper() and before and not before.isspace() and before not in "-\u2010":
+            return match.group(0)  # a capital inside a word is mojibake (``KayabaÓı``), not a LaTeX accent
+        out = _accented_i(mark, allowed)
+        return match.group(0) if out is None else before + base + out
+
+    fixed = _COMBINING_AFTER_DOTLESS_RE.sub(after, token)
+    fixed = _SPACING_AFTER_DOTLESS_RE.sub(spacing_after, fixed)
+    fixed = _SPACING_BEFORE_DOTLESS_RE.sub(spacing_before, fixed)
+    fixed = _COMBINING_BEFORE_DOTLESS_RE.sub(combining_before, fixed)
+    return _LETTER_BEFORE_DOTLESS_RE.sub(composed_before, fixed)
+
+
+def _repair_dotless_i_token(token: str) -> str:
+    fixed = _repair_dotless_i_marks(token, _I_ACCENTS + "\u0307")
+    if fixed == token:
+        return token
+    if "\u0131" in fixed or _TURKIC_LETTER_RE.search(token):
+        # a word with an ı of its own, or with ğ İ ş, is Turkic: there only a dot (``İsmaı̇l``) or the circumflex
+        # Turkish and Romanian share (``Trı̂mbiţaş``) is the i's, an acute is not (``Hacı́salihoğlu``, ``Oǵılbaxıt``)
+        fixed = _repair_dotless_i_marks(token, "\u0302\u0307")
+        if fixed == token:
+            return token
+
+    def move_caron(match):
+        out = _compose(match.group(2), "\u030c")
+        return match.group(0) if out is None else _base(match.group(1)) + out
+
+    return _CARON_ON_WRONG_LETTER_RE.sub(move_caron, fixed)
+
+
+def repair_dotless_i_accents(text: str) -> str:
+    """Compose a dotless i with the accent beside it into the accented i it stands for."""
+    if "\u0131" not in text:
+        return text
+    parts = re.split(r"(\s+)", text)
+    return "".join(part if part.isspace() or not part else _repair_dotless_i_token(part) for part in parts)
+
+
+def _diaeresis_on_next_vowel(token: str, prev_at: int, prev: str, nxt: str, after: str) -> bool:
+    """Whether a diaeresis between two vowels is the second one's (``Rapha¨el`` is Raphaël, ``Ha¨usler`` is Häusler)."""
+    p, n = prev.lower(), nxt.lower()
+    before = token[prev_at - 1].lower() if prev_at else ""
+    if p == "y" and n in "aeiou":
+        return True  # ÿ is not a name letter next to a vowel (``Gy¨orgy``, ``Y¨uksel``)
+    if p == "i" and n in "eo" and before not in "aeiou":
+        return True  # Dutch ië, Finnish iö (``Dani¨el``, ``Eini¨o``); after a vowel the i takes it (``Tai¨eb``)
+    if p == "a" and n == "e":
+        return after.isalpha()  # French aë; word-final it is Estonian äe (``Veskima¨e``)
+    if p == "o" and n == "e":
+        word = "".join(ch for ch in token.lower() if ch.isalpha())
+        return after in ("l", "t") or word in ("zoe", "chloe", "noe")  # Joël, Hascoët; else German öe (``Schro¨er``)
+    return p == "u" and n == "e" and before == "o"  # Breton ouë (``Gallou¨et``); else üe (``Argu¨elles``, ``Ru¨egg``)
+
 
 def _attach_caron(prev: str, nxt: str, *, mark_before_letter: bool = False) -> str | None:
     """Join a detached caron to a Central European consonant or e (č š ž ř ň ď ť ľ ě); on g it is Turkish ğ.
@@ -432,6 +546,8 @@ def _reattach_in_token(token: str) -> str:
             order = ((nxt, True), (prev, False))
         else:
             vowel_next = nxt.lower() in "aeiouy" and prev.lower() not in "aeiouy"
+            if combining == "\u0308" and prev and nxt:
+                vowel_next = vowel_next or _diaeresis_on_next_vowel(current, match.start("prev"), prev, nxt, after)
             order = ((nxt, True), (prev, False)) if vowel_next or not prev else ((prev, False), (nxt, True))
         next_is_accented = match.end() < len(current) and "\u0300" <= current[match.end()] <= "\u036f"
         if dot:
@@ -504,7 +620,7 @@ def attach_detached_diacritics(text: str) -> str:
     """
     # invisible markup between a letter and its accent would make the accent look detached (``Iba\u0301n\u200e\u0303ez``);
     # only that markup is removed here, so names without a detached-looking mark are untouched
-    text = _MARKUP_BEFORE_MARK_RE.sub("", text)
+    text = repair_dotless_i_accents(_MARKUP_BEFORE_MARK_RE.sub("", text))
     if not _ANY_DETACHED_MARK_RE.search(text) and "^" not in text:
         return text
     # a combining mark after a space is the NFKC remnant of a spacing mark: restore the spacing form so the
