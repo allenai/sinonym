@@ -160,6 +160,13 @@ def test_source_fields_are_repaired_before_resolution(predictor, source, expecte
         ("Zaj́ıc", "Zajíc"),
         ("Zaj´ıc", "Zajíc"),
         ("Zajı́c", "Zajíc"),
+        ("Baj́ıc", "Bajić"),
+        ("Humlı́c\u0306ek", "Humlíc\u0306ek"),
+        ("Petrov́ıc-Novak", "Petrović-Novak"),
+        ("Baı̆gushev", "Baĭgushev"),
+        ("Sergeı̆ Baı̆gushev", "Sergeĭ Baĭgushev"),
+        ("Rapha¨el-Jo¨el", "Raphaël-Joël"),
+        ("Go¨ette", "Göette"),
         ("QUINTANA-ORT́ı", "QUINTANA-ORTí"),
     ],
 )

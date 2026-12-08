@@ -261,9 +261,11 @@ _I_SPACING = "".join(re.escape(mark) for mark in _I_ACCENT_OF_SPACING)
 _AFTER_ONLY = {"\u0306": "\u0306", "\u0305": "\u0304"}
 _COMBINING_AFTER_DOTLESS_RE = re.compile("\u0131([" + _I_ACCENTS + "\u0307" + "".join(_AFTER_ONLY) + "])")
 # an acute beside a word-final ``ıc`` after a consonant is the c's: the South Slavic ``-ić`` (``Niḱıc`` is Nikić), except in
-# the Czech ``-ajíc`` (``Zaj́ıc`` is Zajíc, ``Kraj́ıc``)
-_FINAL_IC_RE = re.compile("(?P<letter>[^\\W\\d_])(?P<mark>[\u0301\u00b4])?\u0131(?P<late>[\u0301\u00b4])?c$")
-_BREVE_G_AFTER_DOTLESS_RE = re.compile("\u0131\u0306([gG])")
+# the Czech Zajíc and Krajíc
+_FINAL_IC_RE = re.compile(
+    "(?P<letter>[^\\W\\d_])(?P<mark>[\u0301\u00b4])?\u0131(?P<late>[\u0301\u00b4])?c(?![^\\W\\d_]|[\u0300-\u036f])",
+)
+_BREVE_G_AFTER_DOTLESS_RE = re.compile("(?<![aeiouAEIOU])\u0131\u0306([gG])")
 _SPACING_AFTER_DOTLESS_RE = re.compile("\u0131([" + _I_SPACING + "])(?![" + _I_SPACING + "])(?P<after>[^\\W\\d_])?")
 _SPACING_BEFORE_DOTLESS_RE = re.compile("(?P<prev>[^\\W\\d_])?(?P<mark>[" + _I_SPACING + "])\u0131")
 _COMBINING_BEFORE_DOTLESS_RE = re.compile("(?P<base>[^\\W\\d_])(?P<mark>[" + _I_ACCENTS + "])\u0131")
@@ -286,7 +288,9 @@ def _accented_i(combining: str, allowed: str) -> str | None:
 # a word-final ``ićı`` is the South Slavic ``-ić`` ending with a stray ı (``Šarićı``), not ``-icí``
 def _final_c_acute(base: str, combining: str, match) -> bool:
     at = match.start("base") if "base" in match.re.groupindex else match.start("letter")
-    return base in "cC" and combining == "\u0301" and match.end() == len(match.string) and match.string[at - 1 : at] == "i"
+    following = match.string[match.end() : match.end() + 1]
+    last = not (following.isalpha() or unicodedata.combining(following or " "))
+    return base in "cC" and combining == "\u0301" and last and match.string[at - 1 : at] == "i"
 
 
 def _keeps_own_accent(base: str, combining: str) -> bool:
@@ -314,7 +318,7 @@ def _repair_dotless_i_marks(token: str, allowed: str) -> str:
         if match.group("mark") and match.group("late"):
             return match.group(0)
         base, mark = (letter, "\u0301") if detached else (parts[:1], parts[1:])
-        czech = base.lower() == "j" and match.string[match.start() - 1 : match.start()].lower() == "a"
+        czech = match.string[: match.start() + 1].lower().endswith(("zaj", "kraj"))
         if mark != "\u0301" or "\u0301" not in allowed or _base(base).lower() in "aeiouyc\u0131" or czech:
             return match.group(0)
         return base + "i\u0107"
@@ -351,7 +355,7 @@ def _repair_dotless_i_marks(token: str, allowed: str) -> str:
         out = _accented_i(mark, allowed)
         return match.group(0) if out is None else before + base + out
 
-    # a breve between ı and g is the Turkish ğ (``Çı̆g`` is Çığ)
+    # a breve between ı and g is the Turkish ğ (``Çı̆g`` is Çığ); after a vowel it is the Russian й (``Baı̆gushev``)
     fixed = _BREVE_G_AFTER_DOTLESS_RE.sub(lambda m: "\u0131" + _compose(m.group(1), "\u0306"), token)
     fixed = _FINAL_IC_RE.sub(final_ic, fixed)
     fixed = _COMBINING_AFTER_DOTLESS_RE.sub(after, fixed)
@@ -425,16 +429,16 @@ def _diaeresis_on_next_vowel(token: str, prev_at: int, prev: str, nxt: str, afte
         return True  # ÿ is not a name letter next to a vowel (``Gy¨orgy``, ``Y¨uksel``)
     if p == "i" and n in "eo" and before not in "aeiou":
         return True  # Dutch ië, Finnish iö (``Dani¨el``, ``Eini¨o``); after a vowel the i takes it (``Tai¨eb``)
-    rest = token[prev_at + 3 :].lower()
+    rest = token[prev_at + 3 :].lower().split("-")[0]
     if p == "a" and n == "e":
         # French aë (Raphaël, Daëron); word-final, in a word with a later ä or ö, or in ``Mäe-`` it is Finnish and
         # Estonian äe (``Veskima¨e``, ``Ma¨enpa¨a¨``, ``Ma¨entausta``; but Maël, Maëva)
-        finnish = "\u00a8" in rest or (prev_at == 1 and before == "m" and after not in ("l", "v"))
+        finnish = "a\u00a8" in rest or "o\u00a8" in rest or (prev_at == 1 and before == "m" and after not in ("l", "v"))
         return after.isalpha() and not finnish
     if p == "o" and n == "e":
         word = "".join(ch for ch in token.lower() if ch.isalpha())
-        # Joël, Hascoët; else German öe (``Schro¨er``, ``Bo¨ettcher``)
-        return after == "l" or (after == "t" and rest[1:3] != "tc" and rest[1:2] != "z") or word in ("zoe", "chloe", "noe")
+        # Joël, Hascoët; else German öe (``Schro¨er``, ``Go¨ette``)
+        return after == "l" or (after == "t" and rest[1:2] not in ("t", "z")) or word in ("zoe", "chloe", "noe")
     return p == "u" and n == "e" and before == "o"  # Breton ouë (``Gallou¨et``); else üe (``Argu¨elles``, ``Ru¨egg``)
 
 
