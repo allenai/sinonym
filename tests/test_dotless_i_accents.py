@@ -4,6 +4,7 @@
 import pytest
 
 from sinonym.name_punctuation import attach_detached_diacritics
+from sinonym.services.person_name_normalization import PersonNameNormalizationService
 from sinonym.timo.interface import Instance, SourceAuthorFields
 
 
@@ -61,6 +62,9 @@ def test_accent_beside_dotless_i_is_an_accented_i(raw, expected):
         ("Yıldız", "Yıldız"),
         ("Çalı¸skan", "Çalışkan"),
         ("Çı˘g", "Çığ"),
+        ("Çı̆g", "Çığ"),
+        ("Ays¸e Yı´lmaz", "Ayşe Yı´lmaz"),
+        ("Tunalı̆gil", "Tunalığil"),
         ("Sarı¨oz", "Sarıöz"),
         ("İsmaı̇l", "İsmail"),
         ("Trı̂mbiţaş", "Trîmbiţaş"),
@@ -82,6 +86,7 @@ def test_turkish_and_romanian_words_keep_their_letters(raw, expected):
         "Saǵınbay Qızı",  # another word of the name has a real ı
         "Oǧuz Tanŕıkulu",  # another word of the name has a Turkic letter
         "Buljubašićı",
+        "KayabaO\u0301ı",
     ],
 )
 def test_real_dotless_i_is_left_alone(raw):
@@ -94,6 +99,12 @@ def test_real_dotless_i_is_left_alone(raw):
         ("Rapha¨el", "Raphaël"),
         ("Ga¨etan", "Gaëtan"),
         ("Veskima¨e", "Veskimäe"),
+        ("Ma¨enpa¨a¨", "Mäenpää"),
+        ("Ma¨entausta", "Mäentausta"),
+        ("Ma¨eva", "Maëva"),
+        ("Da¨eron", "Daëron"),
+        ("Goa¨er", "Goaër"),
+        ("Bo¨ettcher", "Böettcher"),
         ("Jo¨el", "Joël"),
         ("Hasco¨et", "Hascoët"),
         ("Zo¨e", "Zoë"),
@@ -132,3 +143,30 @@ def test_source_fields_are_repaired_before_resolution(predictor, source, expecte
     fields = SourceAuthorFields(first_name=first, middle_names=middle, last_name=last, suffix=None)
     author = predictor.predict_batch([Instance(pp_authors=[fields])])[0].authors[0]
     assert (author.first_name, author.middle_names, author.last_name) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("Petrov́ıc", "Petrović"),
+        ("Petrov´ıc", "Petrović"),
+        ("Petrovı´c", "Petrović"),
+        ("Petrovı́c", "Petrović"),
+        ("Xǐnyı̄", "Xǐnyī"),
+        ("Kǒcı́", "Kočí"),
+        ("Ko\u030ccı́", "Kočí"),
+        ("O'R\u0301ıordan", "O'Ríordan"),
+        ("O'Ŕıordan", "O'Ríordan"),
+        ("Zaj́ıc", "Zajíc"),
+        ("Zaj´ıc", "Zajíc"),
+        ("Zajı́c", "Zajíc"),
+        ("QUINTANA-ORT́ı", "QUINTANA-ORTí"),
+    ],
+)
+def test_one_result_for_every_way_the_accent_was_extracted(raw, expected):
+    assert attach_detached_diacritics(raw) == expected
+
+
+def test_turkic_evidence_is_shared_across_fields():
+    result = PersonNameNormalizationService().normalize_components(first_name="Oǧuz", last_name="Tanŕıkulu")
+    assert "Tanríkulu" not in repr(result)
