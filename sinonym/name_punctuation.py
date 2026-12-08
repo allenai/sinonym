@@ -257,7 +257,11 @@ _I_ACCENT_OF_SPACING = {
     "\u02d9": "\u0307",
 }
 _I_SPACING = "".join(re.escape(mark) for mark in _I_ACCENT_OF_SPACING)
-_COMBINING_AFTER_DOTLESS_RE = re.compile("\u0131([" + _I_ACCENTS + "\u0307])")
+# after the ı also a breve (the transliterated Russian й, ``Zalesskiı̆``) and an overline standing for a macron
+_AFTER_ONLY = {"\u0306": "\u0306", "\u0305": "\u0304"}
+_COMBINING_AFTER_DOTLESS_RE = re.compile("\u0131([" + _I_ACCENTS + "\u0307" + "".join(_AFTER_ONLY) + "])")
+# the acute before a word-final ``ıc`` is the c's: the South Slavic ``-ić`` (``Niḱıc`` is Nikić)
+_FINAL_IC_RE = re.compile("(?P<letter>[^\\W\\d_])(?P<mark>\u0301)?\u0131c$")
 _SPACING_AFTER_DOTLESS_RE = re.compile("\u0131([" + _I_SPACING + "])(?![" + _I_SPACING + "])(?P<after>[^\\W\\d_])?")
 _SPACING_BEFORE_DOTLESS_RE = re.compile("(?P<prev>[^\\W\\d_])?(?P<mark>[" + _I_SPACING + "])\u0131")
 _COMBINING_BEFORE_DOTLESS_RE = re.compile("(?P<base>[^\\W\\d_])(?P<mark>[" + _I_ACCENTS + "])\u0131")
@@ -290,7 +294,18 @@ def _keeps_own_accent(base: str, combining: str) -> bool:
 
 def _repair_dotless_i_marks(token: str, allowed: str) -> str:
     def after(match):
-        return _accented_i(match.group(1), allowed) or match.group(0)
+        mark = match.group(1)
+        if mark in _AFTER_ONLY:
+            return _compose("i", _AFTER_ONLY[mark]) if "\u0301" in allowed else match.group(0)
+        return _accented_i(mark, allowed) or match.group(0)
+
+    def final_ic(match):
+        letter = match.group("letter")
+        parts = unicodedata.normalize("NFD", letter)
+        base, mark = (letter, match.group("mark")) if match.group("mark") else (parts[:1], parts[1:])
+        if mark != "\u0301" or "\u0301" not in allowed or base.lower() in "aeiouyc\u0131":
+            return match.group(0)
+        return base + "i\u0107"
 
     def spacing_after(match):
         mark, nxt = match.group(1), match.group("after") or ""
@@ -324,18 +339,24 @@ def _repair_dotless_i_marks(token: str, allowed: str) -> str:
         out = _accented_i(mark, allowed)
         return match.group(0) if out is None else before + base + out
 
-    fixed = _COMBINING_AFTER_DOTLESS_RE.sub(after, token)
+    fixed = _FINAL_IC_RE.sub(final_ic, token)
+    fixed = _COMBINING_AFTER_DOTLESS_RE.sub(after, fixed)
     fixed = _SPACING_AFTER_DOTLESS_RE.sub(spacing_after, fixed)
     fixed = _SPACING_BEFORE_DOTLESS_RE.sub(spacing_before, fixed)
     fixed = _COMBINING_BEFORE_DOTLESS_RE.sub(combining_before, fixed)
     return _LETTER_BEFORE_DOTLESS_RE.sub(composed_before, fixed)
 
 
-def _repair_dotless_i_token(token: str) -> str:
+def _is_turkic_token(token: str) -> bool:
+    fixed = _repair_dotless_i_marks(token, _I_ACCENTS + "\u0307")
+    return "\u0131" in fixed or bool(_TURKIC_LETTER_RE.search(unicodedata.normalize("NFC", token)))
+
+
+def _repair_dotless_i_token(token: str, *, turkic: bool = False) -> str:
     fixed = _repair_dotless_i_marks(token, _I_ACCENTS + "\u0307")
     if fixed == token:
         return token
-    if "\u0131" in fixed or _TURKIC_LETTER_RE.search(unicodedata.normalize("NFC", token)):
+    if turkic or _is_turkic_token(token):
         # a word with an ı of its own, or with ğ İ ş, is Turkic: there only a dot (``İsmaı̇l``) or the circumflex
         # Turkish and Romanian share (``Trı̂mbiţaş``) is the i's, an acute is not (``Hacı́salihoğlu``, ``Oǵılbaxıt``)
         fixed = _repair_dotless_i_marks(token, "\u0302\u0307")
@@ -354,12 +375,29 @@ def _repair_dotless_i_token(token: str) -> str:
     return _CARON_ON_WRONG_LETTER_RE.sub(move_caron, fixed)
 
 
-def repair_dotless_i_accents(text: str) -> str:
+# a stray ı at the end of a word or before a vowel is extraction noise (``Zaragozı``, ``Marıá``), not a sign of Turkic
+_DOTLESS_BEFORE_CONSONANT_RE = re.compile("\u0131(?![aeiouAEIOU\u0131])[^\\W\\d_]")
+
+
+def is_turkic_name(text: str) -> bool:
+    """Whether a word of the name has a Turkic letter or a dotless i before a consonant."""
+    if "\u0131" not in text:
+        return False
+    for part in text.split():
+        fixed = unicodedata.normalize("NFC", _repair_dotless_i_marks(part, _I_ACCENTS + "\u0307"))
+        if _TURKIC_LETTER_RE.search(fixed) or _DOTLESS_BEFORE_CONSONANT_RE.search(unicodedata.normalize("NFD", fixed)):
+            return True
+    return False
+
+
+def repair_dotless_i_accents(text: str, *, turkic: bool | None = None) -> str:
     """Compose a dotless i with the accent beside it into the accented i it stands for."""
     if "\u0131" not in text:
         return text
+    if turkic is None:
+        turkic = is_turkic_name(text)
     parts = re.split(r"(\s+)", text)
-    return "".join(part if part.isspace() or not part else _repair_dotless_i_token(part) for part in parts)
+    return "".join(part if part.isspace() or not part else _repair_dotless_i_token(part, turkic=turkic) for part in parts)
 
 
 def _diaeresis_on_next_vowel(token: str, prev_at: int, prev: str, nxt: str, after: str) -> bool:

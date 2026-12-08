@@ -23,7 +23,7 @@ from sinonym.chinese_names_data import (
     VALID_CHINESE_ONSETS,
     VALID_CHINESE_RIMES,
 )
-from sinonym.name_punctuation import repair_dotless_i_accents
+from sinonym.name_punctuation import is_turkic_name, repair_dotless_i_accents
 from sinonym.resources import read_bytes
 from sinonym.services.person_name_normalization import (
     _CREDENTIAL_KEYS,
@@ -699,7 +699,8 @@ def compose_dotless_i_accents(first: str | None, middle: str | None, last: str |
     """``D`` / - / ``La\u0131\u0308`` -> ``("D", None, "La\u00ef")``: an accent beside a dotless i, within one field."""
     if "\u0131" not in f"{first or ''}{middle or ''}{last or ''}":
         return None
-    fixed = tuple(None if value is None else repair_dotless_i_accents(value) for value in (first, middle, last))
+    turkic = is_turkic_name(f"{first or ''} {middle or ''} {last or ''}")
+    fixed = tuple(None if value is None else repair_dotless_i_accents(value, turkic=turkic) for value in (first, middle, last))
     return None if fixed == (first, middle, last) else fixed
 
 

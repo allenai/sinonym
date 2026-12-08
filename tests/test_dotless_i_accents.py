@@ -34,6 +34,16 @@ from sinonym.timo.interface import Instance, SourceAuthorFields
         ("Jǐŕı", "Jiří"),
         ("Jirˇı´", "Jiří"),
         ("Kˇr´ıˇzek", "Křížek"),
+        # the breve of a transliterated Russian й, and an overline standing for a macron
+        ("Zalesskiı̆", "Zalesskiĭ"),
+        ("Maı̆danov", "Maĭdanov"),
+        ("Kristı̅ne", "Kristīne"),
+        # the acute before a word-final ıc is the c's
+        ("Niḱıc", "Nikić"),
+        ("Filipov́ıc", "Filipović"),
+        # a stray ı elsewhere in the name is not a sign of Turkic
+        ("Marı́a Zaragozı", "María Zaragozı"),
+        ("Marıá-Soledad Benı´tez", "Marıá-Soledad Benítez"),
         # the same caron still a combining mark after the repaired i
         ("Posṕı̌sil", "Pospíšil"),
         ("Dermı́̌sek", "Dermíšek"),
@@ -69,6 +79,8 @@ def test_turkish_and_romanian_words_keep_their_letters(raw, expected):
         "Llüısa",  # ü keeps its diaeresis
         "KayabaÓı",  # a capital inside a word is mojibake
         "Šarićı",  # the -ić ending with a stray ı keeps its ć
+        "Saǵınbay Qızı",  # another word of the name has a real ı
+        "Oǧuz Tanŕıkulu",  # another word of the name has a Turkic letter
         "Buljubašićı",
     ],
 )
