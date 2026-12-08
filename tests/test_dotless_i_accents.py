@@ -28,6 +28,8 @@ from sinonym.timo.interface import Instance, SourceAuthorFields
         ("Löıc", "Loïc"),
         ("Lemâıtre", "Lemaître"),
         ("Ŕıos", "Ríos"),
+        ("Meǵıas", "Megías"),
+        ("Franćı", "Francí"),
         # the caron that landed on a vowel belongs to the next consonant
         ("Jǐŕı", "Jiří"),
         ("Jirˇı´", "Jiří"),
@@ -66,6 +68,8 @@ def test_turkish_and_romanian_words_keep_their_letters(raw, expected):
         "Şanlı`",  # a trailing quote mark after a Turkish word
         "Llüısa",  # ü keeps its diaeresis
         "KayabaÓı",  # a capital inside a word is mojibake
+        "Šarićı",  # the -ić ending with a stray ı keeps its ć
+        "Buljubašićı",
     ],
 )
 def test_real_dotless_i_is_left_alone(raw):

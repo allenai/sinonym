@@ -276,6 +276,12 @@ def _accented_i(combining: str, allowed: str) -> str | None:
     return "i" if combining == "\u0307" else _compose("i", combining)
 
 
+# a word-final ``ićı`` is the South Slavic ``-ić`` ending with a stray ı (``Šarićı``), not ``-icí``
+def _final_c_acute(base: str, combining: str, match) -> bool:
+    at = match.start("base") if "base" in match.re.groupindex else match.start("letter")
+    return base in "cC" and combining == "\u0301" and match.end() == len(match.string) and match.string[at - 1 : at] == "i"
+
+
 def _keeps_own_accent(base: str, combining: str) -> bool:
     """Whether the accent on the letter before a dotless i is that letter's own: an i, the Turkish ü, or ĝ for ğ."""
     low = base.lower()
@@ -303,13 +309,15 @@ def _repair_dotless_i_marks(token: str, allowed: str) -> str:
     def combining_before(match):
         base, mark = match.group("base"), match.group("mark")
         out = _accented_i(mark, allowed)
-        return match.group(0) if out is None or _keeps_own_accent(base, mark) else base + out
+        if out is None or _keeps_own_accent(base, mark) or _final_c_acute(base, mark, match):
+            return match.group(0)
+        return base + out
 
     def composed_before(match):
         before, letter = match.group("before") or "", match.group("letter")
         parts = unicodedata.normalize("NFD", letter)
         base, mark = parts[:1], parts[1:]
-        if len(mark) != 1 or mark not in _I_ACCENTS or _keeps_own_accent(base, mark):
+        if len(mark) != 1 or mark not in _I_ACCENTS or _keeps_own_accent(base, mark) or _final_c_acute(base, mark, match):
             return match.group(0)
         if letter.isupper() and before and not before.isspace() and before not in "-\u2010":
             return match.group(0)  # a capital inside a word is mojibake (``KayabaÓı``), not a LaTeX accent
@@ -327,7 +335,7 @@ def _repair_dotless_i_token(token: str) -> str:
     fixed = _repair_dotless_i_marks(token, _I_ACCENTS + "\u0307")
     if fixed == token:
         return token
-    if "\u0131" in fixed or _TURKIC_LETTER_RE.search(token):
+    if "\u0131" in fixed or _TURKIC_LETTER_RE.search(unicodedata.normalize("NFC", token)):
         # a word with an ı of its own, or with ğ İ ş, is Turkic: there only a dot (``İsmaı̇l``) or the circumflex
         # Turkish and Romanian share (``Trı̂mbiţaş``) is the i's, an acute is not (``Hacı́salihoğlu``, ``Oǵılbaxıt``)
         fixed = _repair_dotless_i_marks(token, "\u0302\u0307")
