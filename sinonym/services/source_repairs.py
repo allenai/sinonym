@@ -23,6 +23,7 @@ from sinonym.chinese_names_data import (
     VALID_CHINESE_ONSETS,
     VALID_CHINESE_RIMES,
 )
+from sinonym.name_punctuation import repair_dotless_i_accents
 from sinonym.resources import read_bytes
 from sinonym.services.person_name_normalization import (
     _CREDENTIAL_KEYS,
@@ -694,6 +695,14 @@ def fix_mojibake(first: str | None, middle: str | None, last: str | None):
     return None if fixed == (first, middle, last) else fixed
 
 
+def compose_dotless_i_accents(first: str | None, middle: str | None, last: str | None):
+    """``D`` / - / ``La\u0131\u0308`` -> ``("D", None, "La\u00ef")``: an accent beside a dotless i, within one field."""
+    if "\u0131" not in f"{first or ''}{middle or ''}{last or ''}":
+        return None
+    fixed = tuple(None if value is None else repair_dotless_i_accents(value) for value in (first, middle, last))
+    return None if fixed == (first, middle, last) else fixed
+
+
 _ORCID_JUNK_RE = re.compile(
     r"(?i)^(?:https?:/+\S*|(?:https?)?(?:www\.)?orcid\.org\S*|(?:id)?orcid|\d{4}-\d{4}-\d{4}-\d{3}[\dX])$",
 )
@@ -1287,6 +1296,7 @@ def move_leading_suffix(  # noqa: PLR0911
 FIELD_CLEANUPS: tuple[tuple[str, Callable], ...] = (
     ("latin_lookalike", latin_lookalikes),
     ("mojibake", fix_mojibake),
+    ("dotless_i_accent", compose_dotless_i_accents),
     ("junk", strip_junk),
     ("han_beside_latin", drop_han_beside_latin),
     ("indonesian_degree", strip_indonesian_degrees),

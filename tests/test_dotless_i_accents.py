@@ -4,6 +4,7 @@
 import pytest
 
 from sinonym.name_punctuation import attach_detached_diacritics
+from sinonym.timo.interface import Instance, SourceAuthorFields
 
 
 @pytest.mark.parametrize(
@@ -31,6 +32,10 @@ from sinonym.name_punctuation import attach_detached_diacritics
         ("Jǐŕı", "Jiří"),
         ("Jirˇı´", "Jiří"),
         ("Kˇr´ıˇzek", "Křížek"),
+        # the same caron still a combining mark after the repaired i
+        ("Posṕı̌sil", "Pospíšil"),
+        ("Dermı́̌sek", "Dermíšek"),
+        ("Uhĺı̌r", "Uhlíř"),
     ],
 )
 def test_accent_beside_dotless_i_is_an_accented_i(raw, expected):
@@ -94,3 +99,20 @@ def test_real_dotless_i_is_left_alone(raw):
 )
 def test_diaeresis_between_two_vowels(raw, expected):
     assert attach_detached_diacritics(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        # the fields are repaired before resolution, so the result is the one the clean spelling gets
+        (("D", None, "Laı̈"), ("D.", "", "Laï")),
+        (("V", None, "Šı́ma"), ("V.", "", "Šíma")),
+        (("M.S.", None, "Ben Saı̈d"), ("M.", "S.", "Ben Saïd")),
+        (("M.A.", None, "Martı́nez Maestre"), ("M.", "A.", "Martínez Maestre")),
+    ],
+)
+def test_source_fields_are_repaired_before_resolution(predictor, source, expected):
+    first, middle, last = source
+    fields = SourceAuthorFields(first_name=first, middle_names=middle, last_name=last, suffix=None)
+    author = predictor.predict_batch([Instance(pp_authors=[fields])])[0].authors[0]
+    assert (author.first_name, author.middle_names, author.last_name) == expected

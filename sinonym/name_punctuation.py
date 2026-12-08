@@ -266,6 +266,8 @@ _LETTER_BEFORE_DOTLESS_RE = re.compile("(?P<before>.)?(?P<letter>[^\\W\\d_])\u01
 # belongs to the next consonant (``Jǐŕı`` → ``Jiří``, ``Doleǰśı`` → ``Dolejší``)
 _TURKIC_LETTER_RE = re.compile("[\u011f\u011e\u01e7\u01e6\u0130\u015f\u015e]")
 _CARON_ON_WRONG_LETTER_RE = re.compile("([\u01ce\u01d0\u01d2\u01d4\u01f0\u01cd\u01cf\u01d1\u01d3])([cdnrstzCDNRSTZ])")
+# the same shift when the caron is still a combining mark after the repaired i (``Posṕı̌sil`` → ``Pospíšil``)
+_CARON_AFTER_I_RE = re.compile("([i\u00ed\u00ec\u00ef\u00ee\u012b])\u030c([cdnrstzCDNRSTZ])")
 
 
 def _accented_i(combining: str, allowed: str) -> str | None:
@@ -336,6 +338,11 @@ def _repair_dotless_i_token(token: str) -> str:
         out = _compose(match.group(2), "\u030c")
         return match.group(0) if out is None else _base(match.group(1)) + out
 
+    def move_combining_caron(match):
+        out = _compose(match.group(2), "\u030c")
+        return match.group(0) if out is None else match.group(1) + out
+
+    fixed = _CARON_AFTER_I_RE.sub(move_combining_caron, fixed)
     return _CARON_ON_WRONG_LETTER_RE.sub(move_caron, fixed)
 
 
