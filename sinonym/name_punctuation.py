@@ -270,11 +270,15 @@ _SPACING_AFTER_DOTLESS_RE = re.compile("\u0131([" + _I_SPACING + "])(?![" + _I_S
 _SPACING_BEFORE_DOTLESS_RE = re.compile("(?P<prev>[^\\W\\d_])?(?P<mark>[" + _I_SPACING + "])\u0131")
 _COMBINING_BEFORE_DOTLESS_RE = re.compile("(?P<base>[^\\W\\d_])(?P<mark>[" + _I_ACCENTS + "])\u0131")
 _LETTER_BEFORE_DOTLESS_RE = re.compile("(?P<before>.)?(?P<letter>[^\\W\\d_])\u0131", re.DOTALL)
-# vowel carons and ǰ are not Czech or Slovak letters: in a token whose accents sit before their letters the caron
-# belongs to the next consonant (``Jǐŕı`` → ``Jiří``, ``Doleǰśı`` → ``Dolejší``)
+# ǰ is not a letter of any name: its caron belongs to the next consonant (``Doleǰśı`` → ``Dolejší``). A vowel caron is
+# a pinyin third tone (``Wǎnqı́``, ``Lǐsı́``) unless the same hyphen part has an accent on the letter before its ı, which
+# shows that the extractor writes accents one letter early (``Jǐŕı`` → ``Jiří``). It never moves onto n, d or t: pinyin
+# syllables end in n or ng, and no Czech or Slovak name in the corpus needs those
+_MARK_BEFORE_DOTLESS_RE = re.compile("[\u0300-\u036f]\u0131")
+_J_CARON_RE = re.compile("(\u01f0)([cdnrstzCDNRSTZ])")
 _TURKIC_LETTER_RE = re.compile("[\u011f\u011e\u01e7\u01e6\u0130\u015f\u015e]|[sS]\u00b8|[gG]\u02d8|\u02d8[gG]|I\u02d9")
 _TONE_MARK_RE = re.compile("[\u0300\u0304]")
-_CARON_ON_WRONG_LETTER_RE = re.compile("([\u01ce\u01d0\u01d2\u01d4\u01f0\u01cd\u01cf\u01d1\u01d3])([cdnrstzCDNRSTZ])")
+_CARON_ON_WRONG_LETTER_RE = re.compile("([\u01ce\u01d0\u01d2\u01d4\u01cd\u01cf\u01d1\u01d3])([crszCRSZ])")
 # the same shift when the caron is still a combining mark after the repaired i (``Posṕı̌sil`` → ``Pospíšil``)
 _CARON_AFTER_I_RE = re.compile("([i\u00ed\u00ec\u00ef\u00ee\u012b])\u030c([cdnrstzCDNRSTZ])")
 
@@ -392,8 +396,14 @@ def _repair_dotless_i_token(token: str, *, turkic: bool = False) -> str:
 
     if _TONE_MARK_RE.search(unicodedata.normalize("NFD", fixed)):
         return fixed  # with a macron or grave the vowel carons are pinyin tones (``Xǐnyı̄``)
-    fixed = _CARON_AFTER_I_RE.sub(move_combining_caron, fixed)
-    return _CARON_ON_WRONG_LETTER_RE.sub(move_caron, fixed)
+    fixed = _J_CARON_RE.sub(move_caron, _CARON_AFTER_I_RE.sub(move_combining_caron, fixed))
+    sources, parts = unicodedata.normalize("NFD", token).split("-"), fixed.split("-")
+    if len(sources) != len(parts):
+        return fixed
+    return "-".join(
+        _CARON_ON_WRONG_LETTER_RE.sub(move_caron, part) if _MARK_BEFORE_DOTLESS_RE.search(source) else part
+        for source, part in zip(sources, parts)
+    )
 
 
 # a stray ı at the end of a word or before a vowel is extraction noise (``Zaragozı``, ``Marıá``), not a sign of Turkic
