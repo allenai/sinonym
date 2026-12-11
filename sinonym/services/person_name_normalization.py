@@ -33,6 +33,7 @@ from sinonym.name_punctuation import (
     attach_detached_diacritics,
     fold_internal_name_joiners,
     fold_spaced_transliteration_apostrophes,
+    is_turkic_name,
     strip_soft_hyphens,
 )
 from sinonym.services.non_person import reviewed_non_person_text_pattern
@@ -1025,8 +1026,10 @@ class PersonNameNormalizationService:
             "surname": last_name,
             "suffix": suffix,
         }
+        turkic = is_turkic_name(" ".join(value for value in (first_name, middle_name, last_name) if value))
         values = {
-            role: attach_detached_diacritics(strip_soft_hyphens(value)) if value else value for role, value in values.items()
+            role: attach_detached_diacritics(strip_soft_hyphens(value), turkic=turkic) if value else value
+            for role, value in values.items()
         }
         first_name, middle_name, last_name, suffix = values["given"], values["middle"], values["surname"], values["suffix"]
         source_surface = " ".join(value for value in (first_name, middle_name, last_name) if value)
