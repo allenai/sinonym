@@ -90,27 +90,26 @@ def _source_parts(given: str, middle: str) -> list[str] | None:
 
 def _format_korean_style(given: str, middle: str, parts: list[str], joined: str, cut: int) -> str:
     first_part, second_part = joined[:cut].capitalize(), joined[cut:].capitalize()
-    stripped_given = given.strip()
-    stripped_middle = middle.strip()
-    has_whitespace = any(ch.isspace() for ch in stripped_given)
-    if stripped_given and "-" in stripped_given and not stripped_middle and not has_whitespace:
+    raw_words = f"{given} {middle}".split()
+    if len(raw_words) != 1:
+        return f"{first_part}-{second_part}"
+    single = raw_words[0]
+    if "-" in single:
         preserve_lower = (
-            not stripped_given.isupper()
-            and not stripped_given.islower()
+            not single.isupper()
+            and not single.islower()
             and len(parts) == 2  # noqa: PLR2004
             and parts[1].islower()
         )
         return f"{first_part}-{joined[cut:]}" if preserve_lower else f"{first_part}-{second_part}"
-    if stripped_given and not stripped_middle and not has_whitespace and "-" not in stripped_given:
-        has_camel = (
-            len(parts) == 2  # noqa: PLR2004
-            and not stripped_given.isupper()
-            and len(stripped_given) > cut
-            and stripped_given[cut].isupper()
-            and not any(a.isupper() and b.isupper() for a, b in pairwise(stripped_given))
-        )
-        return f"{first_part}{second_part}" if has_camel else joined.capitalize()
-    return f"{first_part}-{second_part}"
+    has_camel = (
+        len(parts) == 2  # noqa: PLR2004
+        and not single.isupper()
+        and len(single) > cut
+        and single[cut].isupper()
+        and not any(a.isupper() and b.isupper() for a, b in pairwise(single))
+    )
+    return f"{first_part}{second_part}" if has_camel else joined.capitalize()
 
 
 def korean_given_form(

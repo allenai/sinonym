@@ -566,10 +566,7 @@ class Predictor:
                     pool=batch_result.vys_batch,
                 )
             predictions[instance_index] = Prediction.construct(
-                authors=[
-                    _korean_given(author, preserve_given_style=self._config.preserve_given_style)
-                    for author in authors
-                ],
+                authors=[_korean_given(author, preserve_given_style=self._config.preserve_given_style) for author in authors],
             )
 
         if any(prediction is None for prediction in predictions):
