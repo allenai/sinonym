@@ -121,30 +121,34 @@ def test_process_name_batch_preserve_given_style(style_detector: ChineseNameDete
 
 
 @pytest.mark.parametrize(
-    ("raw_name", "expected_surname"),
+    ("raw_name", "expected_parsed_surname", "expected_canonical_surname"),
     [
-        ("Wang Gungwu", "Wang"),
-        ("Zhou Songyang", "Zhou"),
-        ("Du Sichen", "Du"),
+        ("Wang Gungwu", "Wang", "Wang"),
+        ("Wang Gung-Wu", "Wang", "Gung-Wu"),
+        ("Zhou Songyang", "Zhou", "Zhou"),
+        ("Zhou Song-Yang", "Zhou", "Song-Yang"),
+        ("Du Sichen", "Du", "Du"),
+        ("Du Si-Chen", "Du", "Si-Chen"),
     ],
 )
 def test_preserve_given_style_does_not_flip_canonical_surname(
     default_detector: ChineseNameDetector,
     style_detector: ChineseNameDetector,
     raw_name: str,
-    expected_surname: str,
+    expected_parsed_surname: str,
+    expected_canonical_surname: str,
 ) -> None:
     for detector in (default_detector, style_detector):
         res = detector.normalize_name(raw_name)
         assert res.success
         assert res.parsed is not None
-        assert res.parsed.surname == expected_surname
+        assert res.parsed.surname == expected_parsed_surname
         assert res.canonical_name is not None
-        assert res.canonical_name.normalized.surname == expected_surname
+        assert res.canonical_name.normalized.surname == expected_canonical_surname
 
         person = detector.normalize_person_name(raw_name)
         assert person is not None
-        assert person.normalized.surname == expected_surname
+        assert person.normalized.surname == expected_canonical_surname
 
 
 def test_alias_split_with_initial_keeps_middle_token(

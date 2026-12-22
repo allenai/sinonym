@@ -1647,10 +1647,13 @@ class ChineseNameDetector:
             return False
         if len(source.given_tokens) != 1 or len(source.surname_tokens) != 1:
             return False
-        if len(selected.given_tokens) != 1 or len(selected.surname_tokens) != 1:
-            return False
         given, surname = source.given_tokens[0], source.surname_tokens[0]
-        reversed_pair = (selected.given_name.casefold(), selected.surname.casefold()) == (surname.casefold(), given.casefold())
+        canonical_given = (
+            "-".join(selected.given_tokens)
+            if len(selected.given_tokens) > 1 and "'" not in selected.given_name
+            else selected.given_name
+        )
+        reversed_pair = (canonical_given.casefold(), selected.surname.casefold()) == (surname.casefold(), given.casefold())
         return reversed_pair and corpus_surname_for(given, surname) == surname
 
     def _canonical_chinese_name_with_source(
