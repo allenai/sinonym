@@ -39,6 +39,9 @@ def style_detector() -> ChineseNameDetector:
         ("PeIdong Fan", "Pei-Dong Fan", "Peidong Fan", ["Pei", "Dong"]),
         ("LIshan Wang", "Li-Shan Wang", "Lishan Wang", ["Li", "Shan"]),
         ("ZIjiang Chen", "Zi-Jiang Chen", "Zijiang Chen", ["Zi", "Jiang"]),
+        # CamelCase with trailing single-letter syllable preserved without manufacturing a middle initial
+        ("ChangE Liu", "Chang-E Liu", "ChangE Liu", ["Chang", "E"]),
+        ("Zhang WenE", "Wen-E Zhang", "WenE Zhang", ["Wen", "E"]),
         # Alias-split joined given name preserved
         ("Shugi Hsien", "Shu-Gi Hsien", "Shugi Hsien", ["Shu", "Gi"]),
         # Explicitly hyphenated names preserve lowercase tails when mixed-case (with tone folding)
@@ -115,3 +118,56 @@ def test_timo_predictor_preserve_given_style(monkeypatch: pytest.MonkeyPatch) ->
 def test_process_name_batch_preserve_given_style(style_detector: ChineseNameDetector) -> None:
     results = style_detector.process_name_batch(["Peidong Fan", "Pei-dong Fan", "Xiaoqing Li"])
     assert [r.result for r in results] == ["Peidong Fan", "Pei-dong Fan", "Xiaoqing Li"]
+
+
+@pytest.mark.parametrize(
+    ("raw_name", "expected_surname"),
+    [
+        ("Wang Gungwu", "Wang"),
+        ("Zhou Songyang", "Zhou"),
+        ("Du Sichen", "Du"),
+    ],
+)
+def test_preserve_given_style_does_not_flip_canonical_surname(
+    default_detector: ChineseNameDetector,
+    style_detector: ChineseNameDetector,
+    raw_name: str,
+    expected_surname: str,
+) -> None:
+    for detector in (default_detector, style_detector):
+        res = detector.normalize_name(raw_name)
+        assert res.success
+        assert res.parsed is not None
+        assert res.parsed.surname == expected_surname
+        assert res.canonical_name is not None
+        assert res.canonical_name.normalized.surname == expected_surname
+
+        person = detector.normalize_person_name(raw_name)
+        assert person is not None
+        assert person.normalized.surname == expected_surname
+
+
+def test_alias_split_with_initial_keeps_middle_token(
+    default_detector: ChineseNameDetector,
+    style_detector: ChineseNameDetector,
+) -> None:
+    for detector in (default_detector, style_detector):
+        res = detector.normalize_name("MingW Hsien")
+        assert res.success
+        assert res.parsed is not None
+        assert res.parsed.given_tokens == ["Ming"]
+        assert res.parsed.middle_tokens == ["W."]
+        assert res.parsed.surname == "Hsien"
+
+
+def test_trailing_single_letter_camel_case_has_no_middle_initial(style_detector: ChineseNameDetector) -> None:
+    for raw_name, expected_result, expected_tokens in [
+        ("ChangE Liu", "ChangE Liu", ["Chang", "E"]),
+        ("Zhang WenE", "WenE Zhang", ["Wen", "E"]),
+    ]:
+        res = style_detector.normalize_name(raw_name)
+        assert res.success
+        assert res.result == expected_result
+        assert res.parsed is not None
+        assert res.parsed.given_tokens == expected_tokens
+        assert res.parsed.middle_tokens == []

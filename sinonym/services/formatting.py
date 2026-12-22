@@ -233,7 +233,17 @@ class NameFormattingService:
                 continue
 
             if alias_given_parts and len(given_tokens) == 1 and token == given_tokens[0]:
-                if self._config.preserve_given_style and len(alias_given_parts) > 1 and "-" not in token and "'" not in token:
+                alias_has_initial = any(
+                    self._initial_letter(part) is not None and part.casefold().rstrip(".") not in syllabic_keys
+                    for part in alias_given_parts
+                )
+                if (
+                    self._config.preserve_given_style
+                    and len(alias_given_parts) > 1
+                    and not alias_has_initial
+                    and "-" not in token
+                    and "'" not in token
+                ):
                     parts.append(token)
                     joined_lineage[token] = alias_given_parts
                 else:
@@ -268,6 +278,17 @@ class NameFormattingService:
                 trailing = split[-1].casefold().rstrip(".")
                 if len(split) > 1 and len(split[-1]) == 1 and trailing not in syllabic_keys:
                     parts.append(token)
+                elif (
+                    self._config.preserve_given_style
+                    and len(split) == 1
+                    and "-" in split[0]
+                    and "-" not in token
+                    and "'" not in token
+                ):
+                    # Validated CamelCase with a trailing single-letter syllable (e.g. "ChangE" -> ["Chang-E"]).
+                    bound_parts = StringManipulationUtils.split_and_clean_hyphens(split[0])
+                    parts.append(token)
+                    joined_lineage[token] = bound_parts
                 elif self._config.preserve_given_style and len(split) > 1 and ("-" in token or "'" not in token):
                     # Keep hyphenated tokens whole for the hyphen branch; record joined tokens for surface-style display.
                     parts.append(token)
@@ -317,6 +338,7 @@ class NameFormattingService:
                 capitalized_parts, _subpart_initials = self._format_bound_given_parts(
                     joined_split,
                     syllabic_keys,
+                    single_letter_syllables=EXPLICIT_HYPHEN_SINGLE_LETTER_SYLLABLES,
                 )
                 if self._has_syllable_boundary_camel_case(clean_part, joined_split):
                     display = "".join(StringManipulationUtils.capitalize_name_part(s) for s in joined_split)
