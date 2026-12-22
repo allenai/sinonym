@@ -297,6 +297,7 @@ class PredictorConfig(_BaseSettings):
     mp_chunk_size: int = 64
     mp_min_parallel_batches: int | None = None
     mp_start_method: str = "auto"
+    preserve_given_style: bool = False
 
     class Config:
         env_prefix = "SINONYM_"
@@ -323,7 +324,7 @@ class Predictor:
     def __init__(self, config: PredictorConfig, artifacts_dir: str):
         self._config = config
         self._artifacts_dir = artifacts_dir
-        self._detector = _ChineseNameDetector()
+        self._detector = _ChineseNameDetector(preserve_given_style=config.preserve_given_style)
         self._detector._skip_vys_if_no_focal_success = True  # noqa: SLF001
         self._resolver = _Resolver(self._detector)
         # the data tables the TIMO path reads, loaded here so no request pays for the first load
