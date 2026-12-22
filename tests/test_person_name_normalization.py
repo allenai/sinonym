@@ -844,8 +844,10 @@ def test_two_token_raw_roman_numeral_is_a_surname_but_explicit_is_a_suffix(
     ("raw_name", "expected", "expected_suffix"),
     [
         ("Steve Blando IV", "Steve Blando IV", "IV"),
-        ("John Smith Vi", "John Smith VI", "VI"),
+        ("John Smith VI", "John Smith VI", "VI"),
         ("Smith, John IV", "John Smith IV", "IV"),
+        ("John Le III", "John Le III", "III"),
+        ("David Le IV", "David Le IV", "IV"),
     ],
 )
 def test_raw_roman_suffix_requires_complete_name_context(
@@ -859,6 +861,29 @@ def test_raw_roman_suffix_requires_complete_name_context(
     assert result.canonical_name is not None
     assert result.canonical_name.text == expected
     assert result.canonical_name.normalized.suffix == expected_suffix
+
+
+def test_high_roman_numerals_preserve_surnames_and_require_surviving_surname(
+    normalizer: PersonNameNormalizationService,
+) -> None:
+    for raw_name, expected_surname in [
+        ("Joachim H. Ix", "Ix"),
+        ("JOACHIM H. IX", "Ix"),
+        ("Ix, Joachim H.", "Ix"),
+        ("Chi Thanh Vi", "Vi"),
+        ("Vi, Chi Thanh", "Vi"),
+        ("John Smith Vi", "Vi"),
+    ]:
+        result = normalizer.normalize_text(raw_name)
+        assert result.canonical_name is not None, raw_name
+        assert result.canonical_name.normalized.surname == expected_surname, raw_name
+        assert result.canonical_name.normalized.suffix == "", raw_name
+
+    # II/III/IV keep their existing behavior on structured fields
+    struct_iii = normalizer.normalize_components(first_name="John", middle_name="Smith", last_name="III")
+    assert struct_iii.canonical_name is not None
+    assert struct_iii.canonical_name.normalized.surname == "Smith"
+    assert struct_iii.canonical_name.normalized.suffix == "III"
 
 
 def test_structured_missing_surname_is_reinferred_from_one_split_component(

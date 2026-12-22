@@ -534,8 +534,9 @@ _STANDARD_SUFFIXES = {
 # that is where the displaced-surname bug lives (110k occ Filho, 79k Neto).
 _SURNAME_LIKE_SUFFIX_KEYS = frozenset({"senior", "junior", "júnior", "neto", "filho"})
 _RAW_ROMAN_SUFFIXES = frozenset({"II", "III", "IV", "VI", "VII", "VIII", "IX", "X"})
+_HIGH_ROMAN_SUFFIXES = frozenset({"VI", "VII", "VIII", "IX", "X"})
 _EXPLICIT_ROMAN_SUFFIXES = _RAW_ROMAN_SUFFIXES | {"I", "V", "X"}
-_CASE_INSENSITIVE_ROMAN_SUFFIXES = _RAW_ROMAN_SUFFIXES - {"II"}
+_CASE_INSENSITIVE_ROMAN_SUFFIXES = frozenset({"III", "IV"})
 _SIMPLE_TWO_TOKEN_POLICY_KEYS = frozenset(
     _TITLE_KEYS
     | _TITLE_QUALIFIER_KEYS
@@ -1673,13 +1674,15 @@ class PersonNameNormalizationService:
             candidate = self._canonical_suffix(token.text, explicit=False)
             has_complete_name = len(remaining) > _TWO_COMPONENTS or has_external_name_context
             is_roman = candidate in _RAW_ROMAN_SUFFIXES
+            is_high_roman = candidate in _HIGH_ROMAN_SUFFIXES
             surname_like = self._compact_key(token.text) in _SURNAME_LIKE_SUFFIX_KEYS
             # "Senior"/"Junior" is a suffix only if a surname survives its removal:
             # at least two non-initial tokens must precede it (a given AND a surname),
             # or an external surname context supplies it directly.
             surname_like_ok = has_external_surname_context or self._has_local_surname_before_boundary(remaining)
+            roman_ok = has_complete_name and (not is_high_roman or surname_like_ok)
             accepted_suffix = bool(
-                candidate and (not is_roman or has_complete_name) and (not surname_like or surname_like_ok),
+                candidate and (not is_roman or roman_ok) and (not surname_like or surname_like_ok),
             )
             if accepted_suffix and suffix:
                 return remaining, suffix, suffix_token, True
