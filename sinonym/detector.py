@@ -309,9 +309,20 @@ def _validate_batch_policy(format_threshold: float, minimum_batch_size: int | No
 class ChineseNameDetector:
     """Main Chinese name detection and normalization service."""
 
-    def __init__(self, config: ChineseNameConfig | None = None, weights: list[float] | None = None):
+    def __init__(
+        self,
+        config: ChineseNameConfig | None = None,
+        weights: list[float] | None = None,
+        *,
+        preserve_given_style: bool | None = None,
+    ):
         self._weights = validate_parsing_weights(weights)
-        self._config = config or ChineseNameConfig.create_default()
+        base_config = config or ChineseNameConfig.create_default()
+        self._config = (
+            replace(base_config, preserve_given_style=preserve_given_style)
+            if preserve_given_style is not None
+            else base_config
+        )
         self._cache_service = PinyinCacheService(self._config)
         self._normalizer = NormalizationService(self._config, self._cache_service)
         self._person_name_normalizer = PersonNameNormalizationService()

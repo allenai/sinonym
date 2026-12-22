@@ -96,6 +96,10 @@ class ChineseNameConfig:
     # Parsing scoring constants
     poor_score_threshold: float  # Score below which parsing is considered poor
 
+    # When True, preserve clean authored Chinese given-name styling (joined form like "Peidong"
+    # and lowercase post-hyphen tails like "Pei-dong") instead of forcing "Pei-Dong".
+    preserve_given_style: bool = False
+
     def __post_init__(self) -> None:
         """Validate scalar invariants and freeze translation mappings."""
         if (

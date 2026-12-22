@@ -202,6 +202,7 @@ class NameFormattingService:
 
         # Process given tokens with splitting
         parts: list[str] = []
+        joined_lineage: dict[str, list[str]] = {}
         syllabic_keys = {token.casefold().rstrip(".") for token in syllabic_single_letter_tokens or ()}
         for token in given_tokens:
             if token in apostrophe_lineage:
@@ -232,7 +233,11 @@ class NameFormattingService:
                 continue
 
             if alias_given_parts and len(given_tokens) == 1 and token == given_tokens[0]:
-                parts.extend(alias_given_parts)
+                if self._config.preserve_given_style and len(alias_given_parts) > 1 and "-" not in token and "'" not in token:
+                    parts.append(token)
+                    joined_lineage[token] = alias_given_parts
+                else:
+                    parts.extend(alias_given_parts)
                 continue
 
             if wade_giles_single_given and len(given_tokens) == 1 and token == given_tokens[0]:
@@ -263,6 +268,11 @@ class NameFormattingService:
                 trailing = split[-1].casefold().rstrip(".")
                 if len(split) > 1 and len(split[-1]) == 1 and trailing not in syllabic_keys:
                     parts.append(token)
+                elif self._config.preserve_given_style and len(split) > 1 and ("-" in token or "'" not in token):
+                    # Keep hyphenated tokens whole for the hyphen branch; record joined tokens for surface-style display.
+                    parts.append(token)
+                    if "-" not in token:
+                        joined_lineage[token] = split
                 else:
                     parts.extend(split)
             elif self._normalizer.is_valid_given_name_token(token, normalized_cache):
@@ -303,6 +313,18 @@ class NameFormattingService:
                 )
                 formatted_part_tokens.append(capitalized_parts)
                 initial_parts.append(False)
+            elif joined_split := joined_lineage.get(part):
+                capitalized_parts, _subpart_initials = self._format_bound_given_parts(
+                    joined_split,
+                    syllabic_keys,
+                )
+                if self._has_syllable_boundary_camel_case(clean_part, joined_split):
+                    display = "".join(StringManipulationUtils.capitalize_name_part(s) for s in joined_split)
+                else:
+                    display = StringManipulationUtils.capitalize_name_part(clean_part)
+                formatted_parts.append(display)
+                formatted_part_tokens.append(capitalized_parts)
+                initial_parts.append(False)
             elif self._is_reviewed_atomic_given_form(clean_part):
                 capitalized = StringManipulationUtils.capitalize_name_part(clean_part)
                 formatted_part_tokens.append([capitalized])
@@ -310,13 +332,26 @@ class NameFormattingService:
                 initial_parts.append(False)
             elif "-" in clean_part:
                 sub_parts = StringManipulationUtils.split_and_clean_hyphens(clean_part)
-                capitalized_parts, _subpart_initials = self._format_bound_given_parts(
+                capitalized_parts, subpart_initials = self._format_bound_given_parts(
                     sub_parts,
                     syllabic_keys,
                     single_letter_syllables=EXPLICIT_HYPHEN_SINGLE_LETTER_SYLLABLES,
                 )
+                preserve_lower_tail = (
+                    self._config.preserve_given_style
+                    and not clean_part.isupper()
+                    and not clean_part.islower()
+                )
+                display_parts = [
+                    (formatted[0].lower() + formatted[1:])
+                    if (preserve_lower_tail and idx > 0 and not is_init and sub.islower() and formatted)
+                    else formatted
+                    for idx, (sub, formatted, is_init) in enumerate(
+                        zip(sub_parts, capitalized_parts, subpart_initials, strict=True),
+                    )
+                ]
                 formatted_part_tokens.append(capitalized_parts)
-                formatted_parts.append(StringManipulationUtils.join_with_hyphens(capitalized_parts))
+                formatted_parts.append(StringManipulationUtils.join_with_hyphens(display_parts))
                 # An explicit hyphen binds every subpart into the first name.
                 initial_parts.append(False)
             else:
@@ -367,6 +402,20 @@ class NameFormattingService:
         surname_tokens_final = [StringManipulationUtils.capitalize_name_part(t) for t in surname_tokens]
 
         return full_formatted, given_tokens_final, surname_tokens_final, surname_str, given_str, middle_tokens_final
+
+    @staticmethod
+    def _has_syllable_boundary_camel_case(clean_part: str, joined_split: list[str]) -> bool:
+        """True when internal uppercase letters in ``clean_part`` fall strictly on ``joined_split`` boundaries."""
+        if clean_part.isupper() or not any(ch.isupper() for ch in clean_part[1:]):
+            return False
+        if sum(len(syllable) for syllable in joined_split) != len(clean_part):
+            return False
+        boundaries = {0}
+        offset = 0
+        for syllable in joined_split[:-1]:
+            offset += len(syllable)
+            boundaries.add(offset)
+        return all(idx in boundaries for idx, ch in enumerate(clean_part) if ch.isupper())
 
     def _format_bound_given_parts(
         self,
