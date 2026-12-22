@@ -130,20 +130,33 @@ def test_korean_given_form_preserve_style():
     assert korean_given_form("Jinho", "", "Park", preserve_style=True) == "Jinho"
     assert korean_given_form("JINHO", "", "Park", preserve_style=True) == "Jinho"
     assert korean_given_form("jinho", "", "Park", preserve_style=True) == "Jinho"
+    assert korean_given_form("JinHO", "", "Park", preserve_style=True) == "Jinho"
     assert korean_given_form("JinHo", "", "Park", preserve_style=True) == "JinHo"
     assert korean_given_form("SungIl", "", "Kim", preserve_style=True) == "SungIl"
     assert korean_given_form("Da-eun", "", "Lee", preserve_style=True) == "Da-eun"
+    assert korean_given_form("Da--eun", "", "Lee", preserve_style=True) == "Da-eun"
     assert korean_given_form("DA-EUN", "", "Lee", preserve_style=True) == "Da-Eun"
     assert korean_given_form("da-eun", "", "Lee", preserve_style=True) == "Da-Eun"
+    assert korean_given_form("JIN-ho", "", "Park", preserve_style=True) == "Jin-ho"
     assert korean_given_form("Jin-Ho", "", "Park", preserve_style=True) == "Jin-Ho"
-    assert korean_given_form("Jin", "Ho", "Park", preserve_style=True) == "Jin Ho"
-    assert korean_given_form("Sung", "Il", "Kim", preserve_style=True) == "Sung Il"
+    # Spaced inputs hyphenate consistently (matching Chinese preserve_given_style)
+    assert korean_given_form("Jin", "Ho", "Park", preserve_style=True) == "Jin-Ho"
+    assert korean_given_form("Jin Ho", "", "Park", preserve_style=True) == "Jin-Ho"
+    assert korean_given_form("Jin\tHo", "", "Park", preserve_style=True) == "Jin-Ho"
+    assert korean_given_form("", "Jinho", "Park", preserve_style=True) == "Jin-Ho"
+    assert korean_given_form("Sung", "Il", "Kim", preserve_style=True) == "Sung-Il"
 
 
 def test_timo_predictor_korean_preserve_given_style():
     style_predictor = Predictor(PredictorConfig(parallel="never", preserve_given_style=True), "")
     assert resolve(style_predictor, "Jinho", "", "Park") == ("Jinho", "", "Park")
     assert resolve(style_predictor, "Da-eun", "", "Lee") == ("Da-eun", "", "Lee")
-    assert resolve(style_predictor, "Jin", "Ho", "Park") == ("Jin Ho", "", "Park")
     assert resolve(style_predictor, "SungIl", "", "Kim") == ("SungIl", "", "Kim")
     assert resolve(style_predictor, "JINHO", "", "PARK") == ("Jinho", "", "Park")
+    # Surname-first Korean input preserves joined style after reordering
+    assert resolve(style_predictor, "Park", "", "Jinho") == ("Jinho", "", "Park")
+    # Spaced Korean names stay consistent regardless of Chinese-surname detection (Park vs Lee)
+    assert resolve(style_predictor, "Sang", "Min", "Park") == ("Sang-Min", "", "Park")
+    assert resolve(style_predictor, "Sang", "Min", "Lee") == ("Sang-Min", "", "Lee")
+    assert resolve(style_predictor, "Sang Min", "", "Park") == ("Sang-Min", "", "Park")
+    assert resolve(style_predictor, "Sang Min", "", "Lee") == ("Sang-Min", "", "Lee")

@@ -1,5 +1,7 @@
-"""One written form for a two-syllable Korean given name: ``Jinho``, ``JinHo``, ``Jin Ho`` and ``Jin / Ho`` become
-``Jin-Ho``, the Revised Romanization form with a hyphen.
+"""One written form for a two-syllable Korean given name: by default ``Jinho``, ``JinHo``, ``Jin Ho`` and ``Jin / Ho``
+become ``Jin-Ho``, the Revised Romanization form with a hyphen. With ``preserve_style=True``, joined (``Jinho``),
+CamelCase (``JinHo`` / ``SungIl``), and hyphenated lowercase-tail (``Da-eun``) authored forms are preserved while
+spaced inputs (``Jin Ho`` / ``Jin / Ho``) still hyphenate to ``Jin-Ho`` (matching the Chinese path).
 
 ``korean_given_words.csv.gz`` (built by ``scripts/build_korean_given_words.py`` from the ORCID public data file) lists
 given names that South Korean registry people write, with the place where they cut them (``jinho`` 3, ``seungwoo`` 5)
@@ -90,7 +92,8 @@ def _format_korean_style(given: str, middle: str, parts: list[str], joined: str,
     first_part, second_part = joined[:cut].capitalize(), joined[cut:].capitalize()
     stripped_given = given.strip()
     stripped_middle = middle.strip()
-    if "-" in stripped_given and not stripped_middle and " " not in stripped_given:
+    has_whitespace = any(ch.isspace() for ch in stripped_given)
+    if stripped_given and "-" in stripped_given and not stripped_middle and not has_whitespace:
         preserve_lower = (
             not stripped_given.isupper()
             and not stripped_given.islower()
@@ -98,7 +101,7 @@ def _format_korean_style(given: str, middle: str, parts: list[str], joined: str,
             and parts[1].islower()
         )
         return f"{first_part}-{joined[cut:]}" if preserve_lower else f"{first_part}-{second_part}"
-    if not stripped_middle and " " not in stripped_given and "-" not in stripped_given:
+    if stripped_given and not stripped_middle and not has_whitespace and "-" not in stripped_given:
         has_camel = (
             len(parts) == 2  # noqa: PLR2004
             and not stripped_given.isupper()
@@ -107,7 +110,7 @@ def _format_korean_style(given: str, middle: str, parts: list[str], joined: str,
             and not any(a.isupper() and b.isupper() for a, b in pairwise(stripped_given))
         )
         return f"{first_part}{second_part}" if has_camel else joined.capitalize()
-    return f"{first_part} {second_part}"
+    return f"{first_part}-{second_part}"
 
 
 def korean_given_form(
