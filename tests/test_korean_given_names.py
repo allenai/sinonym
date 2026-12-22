@@ -124,3 +124,26 @@ def test_korean_given_form_ambiguous_word_needs_a_marked_cut():
     assert korean_given_form("SungIl", "", "Kim") == "Sung-Il"
     assert korean_given_form("Daeun", "", "Lee") is None
     assert korean_given_form("Da-eun", "", "Lee") == "Da-Eun"
+
+
+def test_korean_given_form_preserve_style():
+    assert korean_given_form("Jinho", "", "Park", preserve_style=True) == "Jinho"
+    assert korean_given_form("JINHO", "", "Park", preserve_style=True) == "Jinho"
+    assert korean_given_form("jinho", "", "Park", preserve_style=True) == "Jinho"
+    assert korean_given_form("JinHo", "", "Park", preserve_style=True) == "JinHo"
+    assert korean_given_form("SungIl", "", "Kim", preserve_style=True) == "SungIl"
+    assert korean_given_form("Da-eun", "", "Lee", preserve_style=True) == "Da-eun"
+    assert korean_given_form("DA-EUN", "", "Lee", preserve_style=True) == "Da-Eun"
+    assert korean_given_form("da-eun", "", "Lee", preserve_style=True) == "Da-Eun"
+    assert korean_given_form("Jin-Ho", "", "Park", preserve_style=True) == "Jin-Ho"
+    assert korean_given_form("Jin", "Ho", "Park", preserve_style=True) == "Jin Ho"
+    assert korean_given_form("Sung", "Il", "Kim", preserve_style=True) == "Sung Il"
+
+
+def test_timo_predictor_korean_preserve_given_style():
+    style_predictor = Predictor(PredictorConfig(parallel="never", preserve_given_style=True), "")
+    assert resolve(style_predictor, "Jinho", "", "Park") == ("Jinho", "", "Park")
+    assert resolve(style_predictor, "Da-eun", "", "Lee") == ("Da-eun", "", "Lee")
+    assert resolve(style_predictor, "Jin", "Ho", "Park") == ("Jin Ho", "", "Park")
+    assert resolve(style_predictor, "SungIl", "", "Kim") == ("SungIl", "", "Kim")
+    assert resolve(style_predictor, "JINHO", "", "PARK") == ("Jinho", "", "Park")

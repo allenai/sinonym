@@ -16,6 +16,7 @@ import gzip
 import io
 import re
 from functools import lru_cache
+from itertools import pairwise
 
 from sinonym.chinese_names_data import (
     KOREAN_ONLY_SURNAMES,
@@ -85,8 +86,38 @@ def _source_parts(given: str, middle: str) -> list[str] | None:
     return parts if len(parts) <= 2 else None  # noqa: PLR2004
 
 
-def korean_given_form(given: str, middle: str, surname: str) -> str | None:
-    """The hyphenated given name for a listed Korean given name before a Korean surname, else None."""
+def _format_korean_style(given: str, middle: str, parts: list[str], joined: str, cut: int) -> str:
+    first_part, second_part = joined[:cut].capitalize(), joined[cut:].capitalize()
+    stripped_given = given.strip()
+    stripped_middle = middle.strip()
+    if "-" in stripped_given and not stripped_middle and " " not in stripped_given:
+        preserve_lower = (
+            not stripped_given.isupper()
+            and not stripped_given.islower()
+            and len(parts) == 2  # noqa: PLR2004
+            and parts[1].islower()
+        )
+        return f"{first_part}-{joined[cut:]}" if preserve_lower else f"{first_part}-{second_part}"
+    if not stripped_middle and " " not in stripped_given and "-" not in stripped_given:
+        has_camel = (
+            len(parts) == 2  # noqa: PLR2004
+            and not stripped_given.isupper()
+            and len(stripped_given) > cut
+            and stripped_given[cut].isupper()
+            and not any(a.isupper() and b.isupper() for a, b in pairwise(stripped_given))
+        )
+        return f"{first_part}{second_part}" if has_camel else joined.capitalize()
+    return f"{first_part} {second_part}"
+
+
+def korean_given_form(
+    given: str,
+    middle: str,
+    surname: str,
+    *,
+    preserve_style: bool = False,
+) -> str | None:
+    """The formatted given name for a listed Korean given name before a Korean surname, else None."""
     parts = _source_parts(given, middle) if surname.casefold() in KOREAN_SURNAMES else None
     if parts is None:
         return None
@@ -103,4 +134,6 @@ def korean_given_form(given: str, middle: str, surname: str) -> str | None:
         or (not clearly_korean and kr_people < MIN_KR_VS_CHINESE_SHARE * (kr_people + chinese_people))
     ):
         return None
-    return f"{joined[:cut].capitalize()}-{joined[cut:].capitalize()}"
+    if not preserve_style:
+        return f"{joined[:cut].capitalize()}-{joined[cut:].capitalize()}"
+    return _format_korean_style(given, middle, parts, joined, cut)
