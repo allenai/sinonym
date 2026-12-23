@@ -343,6 +343,16 @@ def resolve_with_suffix(predictor: Predictor, first, middle, last, suffix=None):
         (("John", None, "Smith Jr."), ("John", "", "Smith", "Jr.")),
         (("José", "Ribamar", "Santos Neto"), ("José", "Ribamar", "Santos", "Neto")),
         (("Roxy", None, "Senior"), ("Roxy", "", "Senior", None)),
+        # High Roman numerals VI-X must be uppercase and leave a non-initial surname
+        (("Joachim", "H.", "Ix"), ("Joachim", "H.", "Ix", None)),
+        (("Joachim", "H", "Ix"), ("Joachim", "H.", "Ix", None)),
+        (("JOACHIM", "H.", "IX"), ("Joachim", "H.", "Ix", None)),
+        (("JOACHIM", "HENRY H.", "IX"), ("Joachim", "Henry H.", "Ix", None)),
+        (("Chi", "Thanh", "Vi"), ("Chi", "Thanh", "Vi", None)),
+        (("William", "A.", "Goddard Iii"), ("William", "A.", "Goddard", "III")),
+        (("Theodore", "C.", "Bearor Iv"), ("Theodore", "C.", "Bearor", "IV")),
+        (("G.", None, "Grubbs II"), ("G.", "", "Grubbs", "II")),
+        (("John", "H.", "Smith VI"), ("John", "H.", "Smith", "VI")),
     ],
 )
 def test_generational_suffix_keeps_its_source_spelling(predictor, source, expected):
