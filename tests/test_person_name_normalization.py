@@ -869,6 +869,7 @@ def test_high_roman_numerals_preserve_surnames_and_require_surviving_surname(
     for raw_name, expected_surname in [
         ("Joachim H. Ix", "Ix"),
         ("JOACHIM H. IX", "Ix"),
+        ("JOACHIM HENRY H. IX", "Ix"),
         ("Ix, Joachim H.", "Ix"),
         ("Chi Thanh Vi", "Vi"),
         ("Vi, Chi Thanh", "Vi"),
@@ -878,6 +879,36 @@ def test_high_roman_numerals_preserve_surnames_and_require_surviving_surname(
         assert result.canonical_name is not None, raw_name
         assert result.canonical_name.normalized.surname == expected_surname, raw_name
         assert result.canonical_name.normalized.suffix == "", raw_name
+
+    # Control: a real surname immediately before VI still parses as suffix VI
+    john_vi = normalizer.normalize_text("John H. Smith VI")
+    assert john_vi.canonical_name is not None
+    assert john_vi.canonical_name.normalized.surname == "Smith"
+    assert john_vi.canonical_name.normalized.suffix == "VI"
+
+    # Comma-delimited suffixes after a complete name keep Roman suffix recognition,
+    # while "Nguyen, Vi" keeps Vi as the given name.
+    for raw_name, expected_text, expected_suffix in [
+        ("Smith, John, Vi", "John Smith VI", "VI"),
+        ("Smith, John, Viii", "John Smith VIII", "VIII"),
+        ("John Smith, Vi", "John Smith VI", "VI"),
+    ]:
+        comma = normalizer.normalize_text(raw_name)
+        assert comma.canonical_name is not None, raw_name
+        assert comma.canonical_name.text == expected_text, raw_name
+        assert comma.canonical_name.normalized.suffix == expected_suffix, raw_name
+
+    nguyen_vi = normalizer.normalize_text("Nguyen, Vi")
+    assert nguyen_vi.canonical_name is not None
+    assert nguyen_vi.canonical_name.normalized.given_name == "Vi"
+    assert nguyen_vi.canonical_name.normalized.surname == "Nguyen"
+    assert nguyen_vi.canonical_name.normalized.suffix == ""
+
+    # Explicit multi-token suffix fields drop credentials and keep Roman suffixes
+    for raw_suffix, expected_suffix in [("Vi, PhD", "VI"), ("Ix MD", "IX"), ("Vi", "VI")]:
+        explicit = normalizer.normalize_components(first_name="John", last_name="Smith", suffix=raw_suffix)
+        assert explicit.canonical_name is not None, raw_suffix
+        assert explicit.canonical_name.normalized.suffix == expected_suffix, raw_suffix
 
     # II/III/IV keep their existing behavior on structured fields
     struct_iii = normalizer.normalize_components(first_name="John", middle_name="Smith", last_name="III")

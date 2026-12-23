@@ -859,7 +859,14 @@ class PersonNameNormalizationService:
             )
             if ambiguous_given_segment:
                 break
-            boundary = self._consume_boundary_segment(segments[-1])
+            has_complete_preceding_name = len(segments) > _TWO_COMPONENTS or (
+                len(segments[0]) >= _TWO_COMPONENTS
+                and not any(self._particle_key(token.text) in _FAMILY_PARTICLES for token in segments[0][:-1])
+            )
+            boundary = self._consume_boundary_segment(
+                segments[-1],
+                allow_case_insensitive_roman=has_complete_preceding_name,
+            )
             if boundary is None:
                 break
             segment_suffix, segment_suffix_token, segment_dropped = boundary
@@ -1680,7 +1687,11 @@ class PersonNameNormalizationService:
             # at least two non-initial tokens must precede it (a given AND a surname),
             # or an external surname context supplies it directly.
             surname_like_ok = has_external_surname_context or self._has_local_surname_before_boundary(remaining)
-            roman_ok = has_complete_name and (not is_high_roman or surname_like_ok)
+            high_roman_ok = has_external_surname_context or self._has_local_surname_before_boundary(
+                remaining,
+                require_terminal_surname=True,
+            )
+            roman_ok = has_complete_name and (not is_high_roman or high_roman_ok)
             accepted_suffix = bool(
                 candidate and (not is_roman or roman_ok) and (not surname_like or surname_like_ok),
             )
@@ -1694,11 +1705,21 @@ class PersonNameNormalizationService:
             break
         return remaining, suffix, suffix_token, False
 
-    def _has_local_surname_before_boundary(self, remaining: list[_Token]) -> bool:
+    def _has_local_surname_before_boundary(
+        self,
+        remaining: list[_Token],
+        *,
+        require_terminal_surname: bool = False,
+    ) -> bool:
         """Return whether removing the boundary token leaves surname material."""
         surviving = remaining[:-1]
         if any(token.source_role for token in remaining):
-            return any(token.source_role == "surname" and not self._is_initial(token.text) for token in surviving)
+            surname_tokens = [token for token in surviving if token.source_role == "surname"]
+            if require_terminal_surname:
+                return bool(surname_tokens) and not self._is_initial(surname_tokens[-1].text)
+            return any(not self._is_initial(token.text) for token in surname_tokens)
+        if require_terminal_surname:
+            return len(surviving) >= _TWO_COMPONENTS and not self._is_initial(surviving[-1].text)
         return any(not self._is_initial(token.text) for token in surviving[1:])
 
     @staticmethod
@@ -1718,6 +1739,9 @@ class PersonNameNormalizationService:
     def _consume_boundary_segment(
         self,
         tokens: list[_Token],
+        *,
+        explicit: bool = False,
+        allow_case_insensitive_roman: bool = False,
     ) -> tuple[str, _Token | None, list[_DroppedToken]] | None:
         suffix = ""
         suffix_token: _Token | None = None
@@ -1732,7 +1756,11 @@ class PersonNameNormalizationService:
             if token.text.strip(".,").isdigit():
                 dropped.append(_DroppedToken(replace(token, source_role="suffix"), DropReason.AFFILIATION))
                 continue
-            candidate = self._canonical_suffix(token.text, explicit=False)
+            candidate = self._canonical_suffix(token.text, explicit=explicit)
+            if not candidate and allow_case_insensitive_roman:
+                roman = token.text.strip(".,").upper()
+                if roman in (_RAW_ROMAN_SUFFIXES - {"II"}):
+                    candidate = roman
             if candidate and not suffix:
                 suffix = candidate
                 suffix_token = replace(token, source_role="suffix")
@@ -1747,7 +1775,7 @@ class PersonNameNormalizationService:
         if not tokens:
             return "", None, []
         if len(tokens) > 1:
-            boundary = self._consume_boundary_segment(tokens)
+            boundary = self._consume_boundary_segment(tokens, explicit=True)
             if boundary is not None:
                 return boundary
             return " ".join(self._canonicalize_token(token.text, "suffix") for token in tokens), tokens[0], []
