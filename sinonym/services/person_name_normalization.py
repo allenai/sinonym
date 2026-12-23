@@ -537,6 +537,7 @@ _RAW_ROMAN_SUFFIXES = frozenset({"II", "III", "IV", "VI", "VII", "VIII", "IX", "
 _HIGH_ROMAN_SUFFIXES = frozenset({"VI", "VII", "VIII", "IX", "X"})
 _EXPLICIT_ROMAN_SUFFIXES = _RAW_ROMAN_SUFFIXES | {"I", "V", "X"}
 _CASE_INSENSITIVE_ROMAN_SUFFIXES = frozenset({"III", "IV"})
+_COMMA_CASE_INSENSITIVE_ROMAN_SUFFIXES = _RAW_ROMAN_SUFFIXES - {"II"}
 _SIMPLE_TWO_TOKEN_POLICY_KEYS = frozenset(
     _TITLE_KEYS
     | _TITLE_QUALIFIER_KEYS
@@ -1687,11 +1688,11 @@ class PersonNameNormalizationService:
             # at least two non-initial tokens must precede it (a given AND a surname),
             # or an external surname context supplies it directly.
             surname_like_ok = has_external_surname_context or self._has_local_surname_before_boundary(remaining)
-            high_roman_ok = has_external_surname_context or self._has_local_surname_before_boundary(
-                remaining,
-                require_terminal_surname=True,
+            roman_ok = has_complete_name and (
+                not is_high_roman
+                or has_external_surname_context
+                or self._has_local_surname_before_boundary(remaining, require_terminal_surname=True)
             )
-            roman_ok = has_complete_name and (not is_high_roman or high_roman_ok)
             accepted_suffix = bool(
                 candidate and (not is_roman or roman_ok) and (not surname_like or surname_like_ok),
             )
@@ -1759,7 +1760,7 @@ class PersonNameNormalizationService:
             candidate = self._canonical_suffix(token.text, explicit=explicit)
             if not candidate and allow_case_insensitive_roman:
                 roman = token.text.strip(".,").upper()
-                if roman in (_RAW_ROMAN_SUFFIXES - {"II"}):
+                if roman in _COMMA_CASE_INSENSITIVE_ROMAN_SUFFIXES:
                     candidate = roman
             if candidate and not suffix:
                 suffix = candidate

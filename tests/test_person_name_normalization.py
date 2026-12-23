@@ -898,14 +898,22 @@ def test_high_roman_numerals_preserve_surnames_and_require_surviving_surname(
         assert comma.canonical_name.text == expected_text, raw_name
         assert comma.canonical_name.normalized.suffix == expected_suffix, raw_name
 
-    nguyen_vi = normalizer.normalize_text("Nguyen, Vi")
-    assert nguyen_vi.canonical_name is not None
-    assert nguyen_vi.canonical_name.normalized.given_name == "Vi"
-    assert nguyen_vi.canonical_name.normalized.surname == "Nguyen"
-    assert nguyen_vi.canonical_name.normalized.suffix == ""
+    for raw_name, expected_surname in [("Nguyen, Vi", "Nguyen"), ("de la Cruz, Vi", "de la Cruz")]:
+        given_vi = normalizer.normalize_text(raw_name)
+        assert given_vi.canonical_name is not None, raw_name
+        assert given_vi.canonical_name.normalized.given_name == "Vi", raw_name
+        assert given_vi.canonical_name.normalized.surname == expected_surname, raw_name
+        assert given_vi.canonical_name.normalized.suffix == "", raw_name
 
     # Explicit multi-token suffix fields drop credentials and keep Roman suffixes
-    for raw_suffix, expected_suffix in [("Vi, PhD", "VI"), ("Ix MD", "IX"), ("Vi", "VI")]:
+    for raw_suffix, expected_suffix in [
+        ("Vi, PhD", "VI"),
+        ("Ix MD", "IX"),
+        ("Vi", "VI"),
+        ("I, PhD", "I"),
+        ("V, MD", "V"),
+        ("Ii, PhD", "II"),
+    ]:
         explicit = normalizer.normalize_components(first_name="John", last_name="Smith", suffix=raw_suffix)
         assert explicit.canonical_name is not None, raw_suffix
         assert explicit.canonical_name.normalized.suffix == expected_suffix, raw_suffix
