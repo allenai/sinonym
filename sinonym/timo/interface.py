@@ -62,17 +62,21 @@ __all__ = [
 ]
 
 
-def _korean_given(author: ResolvedAuthorFields) -> ResolvedAuthorFields:
-    """An author with a listed two-syllable Korean given name, written ``Jin-Ho`` (utils/korean_given_names.py).
+def _korean_given(author: ResolvedAuthorFields, *, preserve_given_style: bool = False) -> ResolvedAuthorFields:
+    """Format a listed two-syllable Korean given name (utils/korean_given_names.py).
 
-    Applied to every written author, Chinese-detected or not: Korean names often parse as Chinese (``Young Hee``), and
-    the word table keeps Chinese given names out. That includes source results with assigned roles, so a surname-first
-    source (``Kim`` / ``Yujin``) is written like a given-first one (``Yujin`` / ``Kim``); a source passthrough is not
-    parsed and stays as written.
+    Writes ``Jin-Ho`` by default; with ``preserve_given_style=True``, preserves authored joined (``Jinho``), CamelCase
+    (``JinHo``), and hyphenated lowercase-tail (``Da-eun``) forms while hyphenating spaced inputs (``Jin / Ho`` ->
+    ``Jin-Ho``). Applied to every written author, Chinese-detected or not; a source passthrough stays as written.
     """
     if author.resolution_action is _ResolutionAction.SUPPRESS or _is_source_passthrough(author):
         return author
-    given = _korean_given_form(author.first_name, author.middle_names, author.last_name)
+    given = _korean_given_form(
+        author.first_name,
+        author.middle_names,
+        author.last_name,
+        preserve_style=preserve_given_style,
+    )
     if given is None or (given, "") == (author.first_name, author.middle_names):
         return author
     return author.copy(update={"first_name": given, "middle_names": ""})
@@ -561,7 +565,9 @@ class Predictor:
                     pp_batch=batch_result.pp_batch,
                     pool=batch_result.vys_batch,
                 )
-            predictions[instance_index] = Prediction.construct(authors=[_korean_given(author) for author in authors])
+            predictions[instance_index] = Prediction.construct(
+                authors=[_korean_given(author, preserve_given_style=self._config.preserve_given_style) for author in authors],
+            )
 
         if any(prediction is None for prediction in predictions):
             message = "prediction plan did not fill every instance slot"
