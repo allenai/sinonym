@@ -892,6 +892,9 @@ def test_high_roman_numerals_preserve_surnames_and_require_surviving_surname(
         ("Smith, John, Vi", "John Smith VI", "VI"),
         ("Smith, John, Viii", "John Smith VIII", "VIII"),
         ("John Smith, Vi", "John Smith VI", "VI"),
+        ("John de la Cruz, Vi", "John de la Cruz VI", "VI"),
+        ("John van Buren, Vi", "John van Buren VI", "VI"),
+        ("John von Neumann, Vii", "John von Neumann VII", "VII"),
     ]:
         comma = normalizer.normalize_text(raw_name)
         assert comma.canonical_name is not None, raw_name

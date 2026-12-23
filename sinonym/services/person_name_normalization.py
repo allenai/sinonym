@@ -862,7 +862,7 @@ class PersonNameNormalizationService:
                 break
             has_complete_preceding_name = len(segments) > _TWO_COMPONENTS or (
                 len(segments[0]) >= _TWO_COMPONENTS
-                and not any(self._particle_key(token.text) in _FAMILY_PARTICLES for token in segments[0][:-1])
+                and self._particle_key(segments[0][0].text) not in _FAMILY_PARTICLES
             )
             boundary = self._consume_boundary_segment(
                 segments[-1],
