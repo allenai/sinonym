@@ -6,10 +6,8 @@ Each rule also names the surname shapes it accepts, so a malformed surname is ne
 
 from __future__ import annotations
 
-import csv
 import gzip
 import html
-import io
 import re
 import unicodedata
 from functools import lru_cache
@@ -24,7 +22,7 @@ from sinonym.chinese_names_data import (
     VALID_CHINESE_RIMES,
 )
 from sinonym.name_punctuation import is_turkic_name, repair_dotless_i_accents
-from sinonym.resources import read_bytes
+from sinonym.resources import _compressed_csv, read_bytes
 from sinonym.services.person_name_normalization import (
     _CREDENTIAL_KEYS,
     _TITLE_KEYS,
@@ -96,8 +94,9 @@ def _east_asian_syllable(word: str) -> bool:
 
 @lru_cache(maxsize=1)
 def _glued_prefixes() -> dict[str, tuple[str, str]]:
-    text = gzip.decompress(read_bytes("glued_initial_prefixes.csv.gz")).decode("utf-8")
-    return {row["prefix"]: (row["block_dotted"], row["block_undotted"]) for row in csv.DictReader(io.StringIO(text))}
+    header, rows = _compressed_csv("glued_initial_prefixes.csv.gz")
+    prefix, dotted, undotted = map(header.index, ("prefix", "block_dotted", "block_undotted"))
+    return {row[prefix]: (row[dotted], row[undotted]) for row in rows}
 
 
 def load_glued_initial_prefixes() -> None:

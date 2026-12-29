@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import atexit
 import csv
+import gzip
+import io
 import json
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
@@ -29,6 +31,13 @@ def read_text(name: str, encoding: str = "utf-8") -> str:
 def read_bytes(name: str) -> bytes:
     """Read a binary file from package resources."""
     return (files(_DATA_PKG) / name).read_bytes()
+
+
+def _compressed_csv(name: str) -> tuple[list[str], Iterator[list[str]]]:
+    """Read a packaged table, resolving its header once and skipping empty records."""
+    text = gzip.decompress(read_bytes(name)).decode("utf-8")
+    rows = csv.reader(io.StringIO(text))
+    return next(rows), filter(None, rows)
 
 
 def read_json(name: str, encoding: str = "utf-8") -> Any:
@@ -55,8 +64,6 @@ def open_csv_reader(name: str, encoding: str = "utf-8", **kwargs):
     This is a convenience function for the common pattern of reading CSV files.
     """
     text_content = read_text(name, encoding=encoding)
-    import io
-
     # Create a StringIO object from the text content
     csv_file = io.StringIO(text_content)
     return csv.DictReader(csv_file, **kwargs)
