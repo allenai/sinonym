@@ -6,15 +6,12 @@ initials) is left alone.
 """
 from __future__ import annotations
 
-import csv
-import gzip
-import io
 import re
 import unicodedata
 from functools import lru_cache
 
 from sinonym.chinese_names_data import NAME_ORDER_ROUTING_COMMON_CHINESE_SURNAMES
-from sinonym.resources import read_bytes
+from sinonym.resources import _compressed_csv
 from sinonym.services.ethnicity import INITIAL_ONLY_CROSS_CULTURAL_SURNAMES
 
 
@@ -24,8 +21,9 @@ def _fold(token: str) -> str:
 
 @lru_cache(maxsize=1)
 def _words() -> frozenset[str]:
-    text = gzip.decompress(read_bytes("surname_first_words.csv.gz")).decode("utf-8")
-    return frozenset(row["word"] for row in csv.DictReader(io.StringIO(text)))
+    header, rows = _compressed_csv("surname_first_words.csv.gz")
+    word = header.index("word")
+    return frozenset(row[word] for row in rows)
 
 
 def is_surname_first_word(token: str) -> bool:

@@ -9,13 +9,10 @@ token is a surname word and whose last token is a given-name word was written su
 """
 from __future__ import annotations
 
-import csv
-import gzip
-import io
 import unicodedata
 from functools import lru_cache
 
-from sinonym.resources import read_bytes
+from sinonym.resources import _compressed_csv
 
 
 @lru_cache(maxsize=65536)
@@ -25,8 +22,9 @@ def _fold(token: str) -> str:
 
 @lru_cache(maxsize=1)
 def _roles() -> dict[str, str]:
-    text = gzip.decompress(read_bytes("token_role_prior.csv.gz")).decode("utf-8")
-    return {row["token"]: row["role"] for row in csv.DictReader(io.StringIO(text))}
+    header, rows = _compressed_csv("token_role_prior.csv.gz")
+    token, role = header.index("token"), header.index("role")
+    return {row[token]: row[role] for row in rows}
 
 
 def load_token_role_prior() -> None:

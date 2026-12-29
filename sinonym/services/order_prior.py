@@ -16,13 +16,10 @@ evaluation).
 """
 from __future__ import annotations
 
-import csv
-import gzip
-import io
 import unicodedata
 from functools import lru_cache
 
-from sinonym.resources import read_bytes
+from sinonym.resources import _compressed_csv
 
 PRIOR_MIN_MENTIONS = 100
 PRIOR_MIN_SHARE = 0.8
@@ -36,15 +33,16 @@ def _fold(token: str) -> str:
 def _table() -> dict[tuple[str, str], tuple[str, float, int]]:
     """(a, b) with a < b -> (majority orientation 'ab' | 'ba', share, mentions)."""
     rows: dict[tuple[str, str], tuple[str, float, int]] = {}
-    text = gzip.decompress(read_bytes("two_token_order_prior.csv.gz")).decode("utf-8")
-    for row in csv.DictReader(io.StringIO(text)):
-        n_ab, n_ba = int(float(row["n_ab"])), int(float(row["n_ba"]))
+    header, records = _compressed_csv("two_token_order_prior.csv.gz")
+    a, b, ab, ba = map(header.index, ("a", "b", "n_ab", "n_ba"))
+    for row in records:
+        n_ab, n_ba = int(float(row[ab])), int(float(row[ba]))
         total = n_ab + n_ba
         if total < PRIOR_MIN_MENTIONS:
             continue
         majority, share = ("ab", n_ab / total) if n_ab >= n_ba else ("ba", n_ba / total)
         if share >= PRIOR_MIN_SHARE:
-            rows[(row["a"], row["b"])] = (majority, share, total)
+            rows[(row[a], row[b])] = (majority, share, total)
     return rows
 
 

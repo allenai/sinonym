@@ -8,7 +8,27 @@ the generator/lookup contract and the measured properties the 3-token feature
 operating point was calibrated against.
 """
 
+import gzip
+
+from sinonym import resources
 from sinonym.resources import open_csv_reader
+from sinonym.services import order_prior, source_repairs, surname_first_words, token_order_prior
+
+
+def test_compressed_tables_resolve_columns_by_name(monkeypatch):
+    """Accept reordered and unused columns, blank rows and quoted CSV fields."""
+    tables = {
+        "token_role_prior.csv.gz": 'role,unused,token\n\nsurname,0,"a,b"\n',
+        "glued_initial_prefixes.csv.gz": "block_undotted,prefix,block_dotted\n\nno,xy,yes\n",
+        "surname_first_words.csv.gz": "unused,word\n\n0,abc\n",
+        "two_token_order_prior.csv.gz": "b,n_ab,n_ba,a\n\ny,20.0,80.0,x\nb,79,21,a\nd,0,99,c\n",
+    }
+    monkeypatch.setattr(resources, "read_bytes", lambda name: gzip.compress(tables[name].encode()))
+    # Bypass the process caches so the fixture cannot affect other tests.
+    assert token_order_prior._roles.__wrapped__() == {"a,b": "surname"}
+    assert source_repairs._glued_prefixes.__wrapped__() == {"xy": ("yes", "no")}
+    assert surname_first_words._words.__wrapped__() == frozenset({"abc"})
+    assert order_prior._table.__wrapped__() == {("x", "y"): ("ba", 0.8, 100)}
 
 
 def test_given_position_keys_match_lookup_normalization(detector):
